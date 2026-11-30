@@ -1,0 +1,82 @@
+/* 원본 PSD 디자인에 쓰인 메이플스토리 서체 (넥슨 무료 서체) */
+@font-face {
+  font-family: "Maplestory";
+  font-weight: 700;
+  font-display: block;
+  src: url("./asset/fonts/Maplestory_OTF_Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Maplestory";
+  font-weight: 300;
+  font-display: block;
+  src: url("./asset/fonts/Maplestory_OTF_Light.woff2") format("woff2");
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #09070f;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#game {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  touch-action: none;
+}
+
+#rotate-hint {
+  display: none;
+}
+/* 터치 기기 세로 화면 → 가로로 돌려 달라는 안내 */
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: radial-gradient(circle at 50% 40%, #3b2160, #120a1e 70%);
+    color: #fff;
+    font-family: "Maplestory", sans-serif;
+    text-align: center;
+  }
+  #rotate-hint p {
+    margin: 22px 0 0;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  #rotate-hint b {
+    color: #ffd84a;
+  }
+  #rotate-hint small {
+    font-size: 14px;
+    font-weight: 300;
+    color: #d9cdef;
+  }
+  #rotate-hint .phone {
+    width: 64px;
+    height: 112px;
+    border: 5px solid #fff;
+    border-radius: 14px;
+    box-shadow: 0 0 0 4px #8f2df2;
+    animation: lc-rotate 2.2s ease-in-out infinite;
+  }
+}
+@keyframes lc-rotate {
+  0%, 20% { transform: rotate(0deg); }
+  50%, 80% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
