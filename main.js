@@ -779,8 +779,8 @@
     { id: "fence", target: 3, label: (n) => `울타리 ${n}개 세우기` },
     { id: "card", target: 3, label: (n) => `강화 카드 ${n}장 고르기` }
   ];
-  const DAILY_CH_REWARD = 60;
-  const ATTEND_REWARDS = [40, 60, 80, 100, 120, 150, 300];
+  const DAILY_CH_REWARD = 20;
+  const ATTEND_REWARDS = [10, 15, 20, 25, 30, 40, 100];
   function localDateStr(d = new Date()) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
