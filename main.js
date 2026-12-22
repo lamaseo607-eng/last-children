@@ -531,12 +531,17 @@
     dCoin: "asset/ui/design/coin.png",
     dIconPotion: "asset/ui/design/icon_potion.png",
     dIconFence: "asset/ui/design/icon_fence.png",
+    dIconFenceStone: "asset/ui/design/icon_fence_stone.png",
+    dIconLantern: "asset/ui/design/icon_lantern.png",
     dIconTrap: "asset/ui/design/icon_trap.png",
     dIconArrow: "asset/ui/design/icon_arrow.png",
     dIconBullet: "asset/ui/design/icon_bullet.png",
     dGem: "asset/ui/design/gem.png",
     placedFence: "asset/world/craft/placed_fence.png",
     placedFenceV: "asset/world/craft/placed_fence_v.png",
+    placedLantern: "asset/world/craft/placed_lantern.png",
+    placedFenceStone: "asset/world/craft/placed_fence_stone.png",
+    placedFenceVStone: "asset/world/craft/placed_fence_v_stone.png",
     placedTrap: "asset/world/craft/placed_trap.png",
     placedTrap2: "asset/world/craft/placed_trap2.png",
     placedCatapult: "asset/world/craft/placed_catapult.png",
@@ -640,6 +645,8 @@
     if (ent.itemId === "bandage") return "dIconBandage";
     if (ent.itemId === "potion") return "dIconPotion";
     if (ent.itemId === "fence") return "dIconFence";
+    if (ent.itemId === "stonefence") return "dIconFenceStone";
+    if (ent.itemId === "lantern") return "dIconLantern";
     if (ent.itemId === "trap") return "dIconTrap";
     if (ent.itemId === "trap2") return "dIconTrap2";
     if (ent.itemId === "catapult") return "dIconCatapult";
@@ -690,6 +697,8 @@
     bandage: "붕대",
     potion: "회복약",
     fence: "나무 울타리",
+    stonefence: "돌 울타리",
+    lantern: "등불",
     trap: "곰덫 함정",
     trap2: "강화 덫",
     catapult: "투석기",
@@ -824,14 +833,51 @@
     if (changed) writeJsonKey(DAILY_CH_KEY, o);
     return done;
   }
-  function claimDailyCh(i) {
+  function claimDailyCh(i, mul = 1) {
     const o = getDailyCh();
     const m = o.list[i];
     if (!m || m.claimed || m.prog < m.target) return 0;
     m.claimed = true;
     writeJsonKey(DAILY_CH_KEY, o);
-    setGold(getGold() + DAILY_CH_REWARD);
-    return DAILY_CH_REWARD;
+    const g = DAILY_CH_REWARD * mul;
+    setGold(getGold() + g);
+    return g;
+  }
+
+  /**
+   * 보상형 광고. 안드로이드 앱(Capacitor + AdMob)이 window.LCAds = { show(placement) → Promise<boolean> }를 넣어주면 켜짐.
+   * 웹·스팀 버전에서는 버튼이 안 보임(스팀은 광고 보상 금지). 주소에 ?adtest=1을 붙이면 3초짜리 테스트 화면으로 확인 가능.
+   */
+  function rewardedAdAvailable() {
+    try {
+      if (window.LCAds && typeof window.LCAds.show === "function") return true;
+      return /[?&]adtest=1/.test(location.search);
+    } catch {
+      return false;
+    }
+  }
+  function showRewardedAd(scene, placement, onReward) {
+    if (window.LCAds && typeof window.LCAds.show === "function") {
+      Promise.resolve(window.LCAds.show(placement))
+        .then((ok) => ok && onReward())
+        .catch(() => {});
+      return;
+    }
+    const D = 400;
+    const bg = scene.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x000000, 0.93).setScrollFactor(0).setDepth(D).setInteractive();
+    const t = uiText(scene, GAME_W / 2, GAME_H / 2, "광고 자리 (테스트)\n3", 22, { align: "center", lineSpacing: 8 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1);
+    let n = 3;
+    const tick = () => {
+      n--;
+      if (!t.active) return;
+      t.setText(`광고 자리 (테스트)\n${n}`);
+      if (n <= 0) {
+        bg.destroy();
+        t.destroy();
+        onReward();
+      } else setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 1000);
   }
   function getAttend() {
     const a = readJsonKey(ATTEND_KEY);
@@ -920,8 +966,8 @@
         gr.fillRoundedRect(-PW / 2 + 28, y - 21, PW - 56, 42, 10);
         body.add(gr);
         body.add(uiText(scene, -PW / 2 + 46, y, dailyChLabel(m), 15, { color: "#ffffff" }).setOrigin(0, 0.5));
-        const bx = 10;
-        const bw = 150;
+        const bx = -120;
+        const bw = 140;
         body.add(scene.add.rectangle(bx, y, bw, 10, 0x000000, 0.55).setOrigin(0, 0.5));
         body.add(scene.add.rectangle(bx, y, Math.max(2, bw * (m.prog / m.target)), 10, ok ? 0x8eff9a : 0xffd86a, 1).setOrigin(0, 0.5));
         body.add(uiText(scene, bx + bw + 10, y, `${m.prog}/${m.target}`, 13, { light: true, color: "#cbbfe3" }).setOrigin(0, 0.5));
@@ -939,6 +985,23 @@
             render();
           });
           zones.push(z);
+          // 광고 보고 2배 (안드로이드 앱에서만)
+          if (rewardedAdAvailable()) {
+            const ax = btnX - 122;
+            const ag = scene.add.graphics();
+            ag.fillStyle(0x2f9e5a, 1);
+            ag.fillRoundedRect(ax - 52, y - 15, 104, 30, 15);
+            body.add(ag);
+            body.add(uiText(scene, ax, y, `▶ 광고 ${DAILY_CH_REWARD * 2}G`, 12, { color: "#ffffff" }).setOrigin(0.5));
+            const az = scene.add.zone(GAME_W / 2 + ax, GAME_H / 2 + y, 108, 34).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+            az.on("pointerup", () =>
+              showRewardedAd(scene, "daily_x2", () => {
+                if (claimDailyCh(i, 2)) playSfx(scene, "sfxCoin", 0.6);
+                render();
+              })
+            );
+            zones.push(az);
+          }
         }
       });
       body.add(uiText(scene, 0, PH / 2 - 70, "매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요", 12, { light: true, color: "#a89ac2" }).setOrigin(0.5));
@@ -1597,6 +1660,8 @@
     if (itemId === "bandage") return "dIconBandage";
     if (itemId === "potion") return "dIconPotion";
     if (itemId === "fence") return "dIconFence";
+    if (itemId === "stonefence") return "dIconFenceStone";
+    if (itemId === "lantern") return "dIconLantern";
     if (itemId === "trap") return "dIconTrap";
     if (itemId === "trap2") return "dIconTrap2";
     if (itemId === "catapult") return "dIconCatapult";
@@ -1705,6 +1770,8 @@
   const EXTRA_RECIPES = {
     potion: { label: "회복약", costs: { water: 1, wood: 1 }, out: "potion", n: 1, msg: "약초를 달여 회복약을 만들었어요!" },
     fence: { label: "나무 울타리", costs: { wood: 3 }, out: "fence", n: 1, msg: "나무 울타리를 만들었어요! 바라보는 방향에 설치돼요 · 옆에 치면 이어져요" },
+    stonefence: { label: "돌 울타리", costs: { rock: 3, wood: 1 }, out: "stonefence", n: 1, msg: "돌 울타리를 만들었어요! 나무 울타리보다 2.5배 튼튼해요" },
+    lantern: { label: "등불", costs: { wood: 2, rock: 1 }, out: "lantern", n: 1, msg: "등불을 만들었어요! 빛 안에 들어온 몬스터는 느려져요" },
     trap: { label: "곰덫 함정", costs: { bone: 2, rock: 2, wood: 1 }, out: "trap", n: 1, msg: "곰덫 함정을 만들었어요! 사용하면 앞에 설치돼요" },
     arrow: { label: "화살 ×5", costs: { rock: 1, wood: 1 }, out: "arrow", n: 5, msg: "돌 1 + 나무 1 → 석궁 화살 5발!" },
     // ── 현수 전용 ──
@@ -1946,6 +2013,27 @@
 
   /** 울타리 격자 한 칸 크기(px): 이 격자선 위에 울타리가 놓여 옆 울타리와 끝이 이어짐 */
   const FENCE_GRID = 72;
+  /** 날씨: DAY 4~19 중 비 2번·눈 1번(DAY 10 제외), DAY 10은 밤이 환한 만월 */
+  const WEATHER_INFO = {
+    rain: { short: "비", name: "비 오는 날", desc: "빗물 덕분에 목마름이 줄지 않아요 · 대신 걸음이 조금 느려요" },
+    snow: { short: "눈", name: "눈 오는 날", desc: "추워서 배가 빨리 고파요 · 걸음도 느려져요" },
+    moon: { short: "만월", name: "만월의 날", desc: "오늘 밤은 보름달이 떠서 밤이 대낮처럼 환해요" }
+  };
+  function rollWeatherDays() {
+    const pool = [];
+    for (let d = 4; d <= 19; d++) if (d !== 10) pool.push(d);
+    Phaser.Utils.Array.Shuffle(pool);
+    return { rain: pool.slice(0, 2).sort((a, b) => a - b), snow: [pool[2]], moon: [10] };
+  }
+  function weatherOfDay(w, day) {
+    if (!w) return null;
+    if ((w.moon || []).includes(day)) return "moon";
+    if ((w.rain || []).includes(day)) return "rain";
+    if ((w.snow || []).includes(day)) return "snow";
+    return null;
+  }
+  /** 등불 빛 반경(px) */
+  const LANTERN_R = 170;
 
   function fitToHeight(image, targetHeight) {
     const w = image.width || 1;
@@ -3182,7 +3270,7 @@
         hintPanel: null, hintBg: null, hintText: null, _hintCur: null, _hintQueue: [], _hintTimer: null, _shopTipPending: false,
         _survHint: null, duskArrow: null, _duskArrowUntil: 0, _buzzAt: 0, _hintHoldUntil: 0,
         waveActive: false, waveMonsters: [], tWave: null, waveBg: null,
-        isEscapeOpen: false, runaway: false, _cardUi: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
+        isEscapeOpen: false, runaway: false, _cardUi: null, lanterns: [], weather: null, weatherNow: null, wxFx: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
         tarWarned: false, _gooLake: undefined, tarSink: 0, tarStick: 0,
         attackPointerId: null, joyPointerId: null, targetRingG: null, _glowObj: null, _glowFx: null, _pinching: false, occluders: [], tGem: null, subHud: null, subHudGeom: null, subBtnPos: null, subBtnG: null,
         isNoteOpen: false, nearNote: null, noteOverlay: null, noteSprites: null, quitMainBtn: null, quitHitGeom: null, _quitting: false, _mqShopFound: false, _mqBoughtWeapon: false, _mqFenceMade: 0, _mqTrapMade: 0, _mqToolMade: false, mainQuestIdx: 0, _mqCheckAt: 0, guideArrow: null, guideLabel: null, _guideTarget: null, mm: null, mmParts: null, explored: null, lvBadge: null, _bossWarnDay: 0, lalaAnimOn: false, _animOverride: null, lalaDir: "front", lalaAttackDir: null, _lalaKey: null, viewResetBtn: null, viewResetGeom: null, viewResetText: null, _pinch: null
@@ -3240,6 +3328,7 @@
       this.runCardLv = saved?.runCardLv || 0;
       this.cardPending = 0;
       this.cardPickOpen = false;
+      this._savedWeather = saved?.weather || null;
       if (saved) {
         this.characterId = saved.characterId || data?.characterId || "lala";
         setXpCharacter(this.characterId);
@@ -4383,6 +4472,8 @@
       pillG.fillStyle(0x000000, 0.54);
       pillG.fillRoundedRect(psd(2037), psd(272), psd(480), psd(73), psd(36.5));
       this.tClock = uiText(this, psd(2082), psd(310.5), "DAY 1", 18).setOrigin(0, 0.5);
+      // 오늘 날씨 (비·눈·만월): DAY 알약 왼쪽
+      this.wxLabel = uiText(this, psd(2082) - 22, psd(310.5), "", 14, { color: "#cfe3ff", stroke: "#140a22", strokeThickness: 4 }).setOrigin(1, 0.5);
       this.tTime = uiText(this, psd(2488), psd(310.5), "0 : 00 : 00", 18).setOrigin(1, 0.5);
       // 아래 재화 알약: 코인 = 누적 경험치 (가방이 열리면 가려짐 — PSD와 동일)
       this.add
@@ -4413,7 +4504,7 @@
       // 안내 메시지: 슬롯 위 가운데 알약 토스트(잠시 뒤 사라짐)
       this.tInfoBg = this.add.graphics();
       this.tInfo = uiText(this, GAME_W / 2, SLOT_Y - 64, "", 15, { color: "#ffffff" }).setOrigin(0.5);
-      this.ui.add([this.dial, this.dialHand, pillG, this.tClock, this.tTime, this.tTotalXp, this.tInfoBg, this.tInfo]);
+      this.ui.add([this.dial, this.dialHand, pillG, this.tClock, this.wxLabel, this.tTime, this.tTotalXp, this.tInfoBg, this.tInfo]);
       this.ui.add(this.children.getByName("xpPill"));
       this.lastNight = null;
       this.updateDayDial();
@@ -5971,9 +6062,10 @@
     createCraftMenuHud() {
       // 모닥불 곁 제작 패널(PSD 패널 스타일) — 화면 오른쪽, 시계 아래
       const w = CRAFT_MENU_W;
-      const h = this.stats?.crafter ? CRAFT_MENU_H + 66 : CRAFT_MENU_H;
+      // 돌 울타리·등불 2줄 추가(+66), 현수 전용 2줄(+66). 화면 아래로 넘치지 않게 위로 올림
+      const h = CRAFT_MENU_H + 66 + (this.stats?.crafter ? 66 : 0);
       const cx = CRAFT_MENU_X;
-      const cy = 196 + h / 2;
+      const cy = Math.min(196, GAME_H - 12 - h) + h / 2;
       this.craftMenuH = h;
       this.craftMenuY = cy;
       this.craftMenuHitGeom = new Phaser.Geom.Rectangle(cx - w / 2, cy - h / 2, w, h);
@@ -6031,7 +6123,27 @@
           label: "나무 울타리",
           iconKey: "dIconFence",
           iconH: 26,
-          reqs: [{ itemId: "wood", key: "itemTree", count: 4 }]
+          reqs: [{ itemId: "wood", key: "itemTree", count: 3 }]
+        },
+        {
+          id: "stonefence",
+          label: "돌 울타리",
+          iconKey: "dIconFenceStone",
+          iconH: 26,
+          reqs: [
+            { itemId: "rock", key: "itemRock", count: 3 },
+            { itemId: "wood", key: "itemTree", count: 1 }
+          ]
+        },
+        {
+          id: "lantern",
+          label: "등불",
+          iconKey: "dIconLantern",
+          iconH: 28,
+          reqs: [
+            { itemId: "wood", key: "itemTree", count: 2 },
+            { itemId: "rock", key: "itemRock", count: 1 }
+          ]
         },
         {
           id: "trap",
@@ -7086,7 +7198,8 @@
         runNewAch: this.runNewAch || [],
         runBuffs: { ...(this.runBuffs || {}) },
         runXp: this.runXp || 0,
-        runCardLv: this.runCardLv || 0
+        runCardLv: this.runCardLv || 0,
+        weather: this.weather || null
       };
     }
 
@@ -9939,7 +10052,7 @@
     /** 울타리를 들고 있으면 설치될 자리를 반투명으로 미리 보여줌 (이미 있으면 붉게) */
     updateFencePreview() {
       const ent = this.inventory?.[this.equippedSlot];
-      const show = ent && ent.slotKind === "item" && ent.itemId === "fence" && !this.isGameOver && !this.isPaused;
+      const show = ent && ent.slotKind === "item" && (ent.itemId === "fence" || ent.itemId === "stonefence") && !this.isGameOver && !this.isPaused;
       if (!show) {
         if (this.fencePreview) this.fencePreview.setVisible(false);
         return;
@@ -9954,21 +10067,51 @@
       else pv.setOrigin(0.5, (215 + 176) / 413).setScale(G / 215).setPosition(slot.x, slot.y0 + G);
       const bad = !!this.fenceMap?.get(slot.key)?.active || Math.abs(slot.cy - FENCE_Y) < 50;
       if (bad) pv.setTint(0xff6b6b);
-      else pv.setTint(0xfff6c8);
+      else pv.setTint(ent.itemId === "stonefence" ? 0xc9d0e0 : 0xfff6c8);
       pv.setDepth(100 + (pv.y + 2) * 0.1);
     }
 
-    placeFenceAt(slot) {
+    /** 등불: 빛 반경 안의 몬스터는 55% 속도로 느려짐. 최대 4개(넘으면 가장 오래된 것부터 꺼짐) */
+    placeLantern(px, py) {
+      this.lanterns = this.lanterns || [];
+      if (this.lanterns.length >= 4) {
+        const old = this.lanterns.shift();
+        [old.img, old.glow, old.ring].forEach((o) => o?.destroy());
+        this.flashInfo("등불은 4개까지예요 · 가장 오래된 등불이 꺼졌어요");
+      }
+      const img = this.add.image(px, py, "placedLantern").setOrigin(0.5, 0.92);
+      fitToHeight(img, 58);
+      this.ySort(img);
+      const glow = fitToHeight(this.add.image(px, py - 22, "fxFireGlow"), 150).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5).setTint(0xfff0a0).setDepth(3);
+      this.tweens.add({ targets: glow, alpha: { from: 0.32, to: 0.6 }, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      const ring = this.add.ellipse(px, py, LANTERN_R * 2, LANTERN_R * 1.2, 0xfff0a0, 0.05).setStrokeStyle(2, 0xfff0a0, 0.22).setDepth(2);
+      img.setScale(img.scaleX * 0.6, img.scaleY * 1.2);
+      this.tweens.add({ targets: img, scaleX: img.scaleX / 0.6, scaleY: img.scaleY / 1.2, duration: 260, ease: "Back.easeOut" });
+      this.lanterns.push({ x: px, y: py, img, glow, ring });
+    }
+
+    inLanternLight(m) {
+      const L = this.lanterns;
+      if (!L || !L.length) return false;
+      for (let i = 0; i < L.length; i++) {
+        const dx = m.x - L[i].x;
+        const dy = (m.y - L[i].y) / 0.6;
+        if (dx * dx + dy * dy < LANTERN_R * LANTERN_R) return true;
+      }
+      return false;
+    }
+
+    placeFenceAt(slot, stone = false) {
       const G = FENCE_GRID;
       this.fenceMap = this.fenceMap || new Map();
       let img;
       let z;
       if (slot.o === "h") {
-        img = this.add.image(slot.cx, slot.y, "placedFence").setOrigin(0.5, 0.92);
+        img = this.add.image(slot.cx, slot.y, stone ? "placedFenceStone" : "placedFence").setOrigin(0.5, 0.92);
         img.setScale((G + 6) / img.width);
         z = this.add.zone(slot.cx, slot.y - 8, G, 20);
       } else {
-        img = this.add.image(slot.x, slot.y0 + G, "placedFenceV").setOrigin(0.5, (215 + 176) / 413);
+        img = this.add.image(slot.x, slot.y0 + G, stone ? "placedFenceVStone" : "placedFenceV").setOrigin(0.5, (215 + 176) / 413);
         img.setScale(G / 215);
         z = this.add.zone(slot.x, slot.y0 + G / 2 - 4, 20, G + 4);
       }
@@ -9976,7 +10119,8 @@
       this.defFences.add(z);
       z.setData("img", img);
       z.setData("fenceKey", slot.key);
-      z.setData("hp", this.stats?.crafter ? 120 : 80);
+      z.setData("stone", !!stone);
+      z.setData("hp", (this.stats?.crafter ? 120 : 80) * (stone ? 2.5 : 1));
       z.setData("maxHp", z.getData("hp"));
       this.fenceMap.set(slot.key, z);
       const sx = img.scaleX;
@@ -9986,14 +10130,23 @@
     }
 
     placeDefense(id) {
-      if (id === "fence") {
+      if (id === "lantern") {
+        const px = this.player.x + (this.playerFacingLeft ? -62 : 62);
+        const py = this.player.y + 40;
+        if (inShopArea(px, py) || Math.abs(py - FENCE_Y) < 40) return "no";
+        this.decrementEquippedItemStack(1);
+        this.placeLantern(px, py);
+        this.reconcileEquippedSlotAfterChange();
+        return "ok";
+      }
+      if (id === "fence" || id === "stonefence") {
         const slot = this.fenceSlotAhead();
         if (this.fenceMap?.get(slot.key)?.active) return "dup";
         if (isReservedSpot(slot.cx, slot.cy, 0) && inShopArea(slot.cx, slot.cy)) return "no";
         if (Math.abs(slot.cy - FENCE_Y) < 50) return "no";
         if (slot.cx < 40 || slot.cx > WORLD_W - 40 || slot.cy < 40 || slot.cy > WORLD_H - 40) return "no";
         this.decrementEquippedItemStack(1);
-        this.placeFenceAt(slot);
+        this.placeFenceAt(slot, id === "stonefence");
         this.bumpDaily("fence");
         playSfx(this, "sfxBreakWood", 0.3);
         this.reconcileEquippedSlotAfterChange();
@@ -10047,12 +10200,13 @@
       const img = z.getData("img");
       if (img) {
         img.setTintFill(0xffffff);
-        this.time.delayedCall(60, () => img.active && img.clearTint());
+        const bt = z.getData("baseTint");
+        this.time.delayedCall(60, () => img.active && (bt ? img.setTint(bt) : img.clearTint()));
         img.setAlpha(0.5 + 0.5 * Math.max(0, hp) / (z.getData("maxHp") || 80));
       }
       if (hp <= 0) {
         if (z.getData("fenceKey")) this.fenceMap?.delete(z.getData("fenceKey"));
-        playBreakSound(this, "tree");
+        playBreakSound(this, z.getData("stone") ? "rock" : "tree");
         if (img) this.tweens.add({ targets: img, alpha: 0, angle: 20, y: img.y + 8, duration: 260, onComplete: () => img.destroy() });
         z.destroy();
       }
@@ -10271,7 +10425,7 @@
       if (!ent || ent.slotKind !== "item") return false;
       const id = ent.itemId;
       // 모닥불 설치는 어디서든 즉시 반응해야 하므로 E 우선 처리
-      if (id === "campfire" || id === "fence" || id === "trap" || id === "trap2" || id === "catapult" || id === "potion") return true;
+      if (id === "campfire" || id === "fence" || id === "stonefence" || id === "lantern" || id === "trap" || id === "trap2" || id === "catapult" || id === "potion") return true;
       if (!this.isNearCraftingFire()) return false;
       return id === "wood" || id === "rock" || id === "campfire";
     }
@@ -10378,10 +10532,12 @@
           playSfx(this, "sfxDrink", 0.45);
           this.time.delayedCall(260, () => playSfx(this, "sfxHeal", 0.45));
         }
-      } else if (id === "fence" || id === "trap" || id === "trap2" || id === "catapult") {
+      } else if (id === "fence" || id === "stonefence" || id === "lantern" || id === "trap" || id === "trap2" || id === "catapult") {
         const r = this.placeDefense(id);
         const msgs = {
           fence: "울타리를 세웠어요! 몬스터를 막아줘요",
+          stonefence: "돌 울타리를 세웠어요! 아주 튼튼해요",
+          lantern: "등불을 놓았어요! 빛 안의 몬스터는 느려져요",
           trap: "함정을 설치했어요! 몬스터가 밟으면 큰 피해",
           trap2: "강화 덫 설치! 전기 충격으로 주변까지 3번 작동해요",
           catapult: "투석기 설치! 가까운 몬스터에게 자동으로 돌을 날려요"
@@ -11379,6 +11535,85 @@
         this._dcDay = day;
         this.bumpDaily("day", day, true);
       }
+      this.updateWeather(day);
+    }
+
+    updateWeather(day) {
+      if (!this.weather) this.weather = this._savedWeather || rollWeatherDays();
+      const w = this.escaped ? null : weatherOfDay(this.weather, day);
+      if (w !== this.weatherNow) this.setWeather(w);
+      // 만월: 밤에만 은은한 푸른 달빛
+      if (this.wxFx?.moonTint) {
+        const night = this.getCycleInfo().isNight;
+        this.wxFx.moonTint.setAlpha(night ? 1 : 0);
+      }
+    }
+
+    setWeather(w) {
+      if (this.wxFx) {
+        const fx = this.wxFx;
+        this.wxFx = null;
+        [fx.emitter, fx.overlay, fx.moonTint].forEach((o) => {
+          if (!o) return;
+          if (o.stop) o.stop();
+          this.tweens.add({ targets: o, alpha: 0, duration: 1500, onComplete: () => o.destroy() });
+        });
+      }
+      this.weatherNow = w;
+      if (this.wxLabel) this.wxLabel.setText(w ? WEATHER_INFO[w].short : "");
+      if (!w) return;
+      if (!this.textures.exists("wxRain")) {
+        const g = this.make.graphics({ x: 0, y: 0, add: false });
+        g.fillStyle(0xd6e6ff, 1).fillRect(0, 0, 2, 18);
+        g.generateTexture("wxRain", 2, 18);
+        g.clear();
+        g.fillStyle(0xffffff, 1).fillCircle(4, 4, 4);
+        g.generateTexture("wxSnow", 8, 8);
+        g.destroy();
+      }
+      const fx = {};
+      const D = 942;
+      if (w === "rain") {
+        fx.emitter = this.add.particles(0, 0, "wxRain", {
+          x: { min: -40, max: GAME_W + 160 },
+          y: -30,
+          lifespan: 950,
+          speedY: { min: 680, max: 860 },
+          speedX: { min: -170, max: -130 },
+          rotate: 11,
+          alpha: { start: 0.5, end: 0.3 },
+          scaleY: { min: 0.8, max: 1.3 },
+          quantity: 3,
+          frequency: 22
+        });
+        fx.overlay = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x1b2a48, 0.16);
+      } else if (w === "snow") {
+        fx.emitter = this.add.particles(0, 0, "wxSnow", {
+          x: { min: -40, max: GAME_W + 40 },
+          y: -16,
+          lifespan: 9000,
+          speedY: { min: 40, max: 85 },
+          speedX: { min: -28, max: 28 },
+          scale: { min: 0.5, max: 1.3 },
+          alpha: { min: 0.55, max: 0.95 },
+          quantity: 2,
+          frequency: 55
+        });
+        fx.overlay = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0xe6eeff, 0.12);
+      } else if (w === "moon") {
+        fx.moonTint = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x8fa0ff, 0.1).setAlpha(0);
+      }
+      [fx.emitter, fx.overlay, fx.moonTint].forEach((o) => o && o.setScrollFactor(0).setDepth(D));
+      if (fx.overlay) {
+        const a = fx.overlay.fillAlpha;
+        fx.overlay.setFillStyle(fx.overlay.fillColor, a).setAlpha(0);
+        this.tweens.add({ targets: fx.overlay, alpha: 1, duration: 2000 });
+      }
+      this.wxFx = fx;
+      this.time.delayedCall(2600, () => {
+        if (this.isGameOver || this.weatherNow !== w) return;
+        this.showZoneBanner(`✦ ${WEATHER_INFO[w].name} ✦`, WEATHER_INFO[w].desc);
+      });
     }
 
     tryOpenCardPick() {
@@ -12910,7 +13145,7 @@
       const cycle = this.getCycleInfo();
       {
         // 낮/밤 밝기: 0(한낮) ~ 1(한밤), 해질녘·새벽은 부드럽게 전환
-        const d = Math.min(1.25, this.getDarkness(cycle) * (this.perk === "nightVision" ? 0.4 : 1) * (1 - 0.18 * (this.runBuffs?.lamp || 0)) * (this.nightEvent === "fog" ? 1.3 : 1));
+        const d = Math.min(1.25, this.getDarkness(cycle) * (this.perk === "nightVision" ? 0.4 : 1) * (1 - 0.18 * (this.runBuffs?.lamp || 0)) * (this.nightEvent === "fog" ? 1.3 : 1) * (this.weatherNow === "moon" ? 0.12 : 1));
         if (this.nightFx) this.nightFx.setAlpha(0.9 * d);
         if (this.nightShade) this.nightShade.setAlpha(0.72 * d);
         if (this.nightVignette) this.nightVignette.setAlpha(0.85 * d);
@@ -12941,7 +13176,7 @@
         this.player.body.setVelocity(0, 0);
       } else {
         // 검은 물: 끈적하게 느려짐(나온 뒤에도 잠깐 달라붙음)
-        v.normalize().scale(230 * (1 + 0.08 * (this.runBuffs?.spd || 0)) * (1 - 0.58 * (this.tarStick || 0)));
+        v.normalize().scale(230 * (1 + 0.08 * (this.runBuffs?.spd || 0)) * (this.weatherNow === "rain" ? 0.92 : this.weatherNow === "snow" ? 0.88 : 1) * (1 - 0.58 * (this.tarStick || 0)));
         this.player.body.setVelocity(v.x, v.y);
         if (PERF_ON) perfMark("input");
       }
@@ -12967,8 +13202,9 @@
       this.updateWalkAnim(dt, v.lengthSq() >= 1e-6);
       this.updateLalaAnim(v.lengthSq() >= 1e-6);
 
-      this.hunger = Math.max(0, this.hunger - 0.005 * EASE_DRAIN * (this.stats?.hungerMul || 1) * (dt / 16.67));
-      this.thirst = Math.max(0, this.thirst - 0.006 * EASE_DRAIN * (this.stats?.thirstMul || 1) * (dt / 16.67));
+      // 날씨: 눈 오는 날은 배가 1.4배 빨리 고프고, 비 오는 날은 목마름이 줄지 않음
+      this.hunger = Math.max(0, this.hunger - 0.005 * EASE_DRAIN * (this.stats?.hungerMul || 1) * (this.weatherNow === "snow" ? 1.4 : 1) * (dt / 16.67));
+      this.thirst = Math.max(0, this.thirst - 0.006 * EASE_DRAIN * (this.stats?.thirstMul || 1) * (this.weatherNow === "rain" ? 0 : 1) * (dt / 16.67));
       if (this.hunger <= 0 || this.thirst <= 0) this.hp = Math.max(0, this.hp - 0.02 * (dt / 16.67));
 
       this.updateGauges();
@@ -13036,6 +13272,8 @@
             m.setVelocity(0, 0);
             if (meta.aggro && d > 560 && !inSight(m)) meta.aggro = false;
           }
+          // 등불 빛 안에서는 느려짐 (호수 몬스터 제외)
+          if (!isLake && this.lanterns?.length && this.inLanternLight(m)) m.body.velocity.scale(0.55);
           m.flipX = m.body.velocity.x < 0;
         }
         if (m.getData("faceKey") === "boss_moth" && !meta.dying) this.updateMothFacing(m);
