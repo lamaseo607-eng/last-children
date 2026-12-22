@@ -737,6 +737,233 @@
   }
 
   /** 타이틀 '엔딩 · 기록' 창: 엔딩 4칸(본 것만 열림) + 최고 기록 */
+  // ── 한 판 강화 카드: 이번 판 경험치가 차면 3장 중 1장 고르기 (판이 끝나면 사라짐) ──
+  const RUN_CARDS = [
+    { id: "atk", name: "날카로운 손", desc: "공격력 +12%", max: 5, color: 0xff6b6b },
+    { id: "spd", name: "가벼운 발", desc: "이동 속도 +8%", max: 3, color: 0x6be1ff },
+    { id: "hp", name: "튼튼한 몸", desc: "최대 HP +15\n바로 HP +15", max: 4, color: 0xff8fb1 },
+    { id: "belly", name: "알뜰한 배", desc: "배고픔·목마름이\n12% 느리게 줄어요", max: 3, color: 0xffc46b },
+    { id: "gather", name: "채집 손재주", desc: "나무·돌·뼈를 1개 더\n얻을 확률 +25%", max: 3, color: 0x9be36b },
+    { id: "leech", name: "흡혈 이빨", desc: "몬스터를 잡을 때마다\nHP +3", max: 3, color: 0xd06bff },
+    { id: "luck", name: "행운의 손", desc: "골드 획득 +20%", max: 3, color: 0xffe36b },
+    { id: "haste", name: "연타", desc: "공격 속도 +12%", max: 3, color: 0xff9a4d },
+    { id: "regen", name: "회복 체질", desc: "5초마다 HP +1", max: 3, color: 0x7dffb0 },
+    { id: "lamp", name: "반딧불 눈", desc: "밤 어둠이\n18% 옅어져요", max: 2, color: 0xb6a6ff },
+    { id: "supply", name: "보급 상자", desc: "식량 1개 + 물 1개\n바로 받기", max: 99, color: 0xc8b08a }
+  ];
+  /** n번째 카드까지 필요한 이번 판 경험치 (50, 80, 110 …) */
+  function runCardNeed(n) {
+    return 50 + 30 * n;
+  }
+  function applyRunBuffStats(stats, b) {
+    const s = { ...stats };
+    b = b || {};
+    s.atkMul = (s.atkMul || 1) * Math.pow(1.12, b.atk || 0);
+    s.maxHp = Math.round(s.maxHp + 15 * (b.hp || 0));
+    s.hungerMul = (s.hungerMul || 1) * Math.pow(0.88, b.belly || 0);
+    s.thirstMul = (s.thirstMul || 1) * Math.pow(0.88, b.belly || 0);
+    s.goldMul = (s.goldMul || 1) * Math.pow(1.2, b.luck || 0);
+    return s;
+  }
+
+  // ── 매일 도전(실제 날짜 기준) · 출석 보상: 보상은 골드(영구 강화에 사용) ──
+  const DAILY_CH_KEY = "lastChildren_dailyCh_v1";
+  const ATTEND_KEY = "lastChildren_attend_v1";
+  const DAILY_CH_POOL = [
+    { id: "kill", target: 30, label: (n) => `몬스터 ${n}마리 처치` },
+    { id: "wood", target: 20, label: (n) => `나무 ${n}번 베기` },
+    { id: "mush", target: 6, label: (n) => `버섯 ${n}개 먹기` },
+    { id: "day", target: 4, label: (n) => `DAY ${n}까지 살아남기` },
+    { id: "night", target: 2, label: (n) => `나이트 습격 ${n}번 버티기` },
+    { id: "craft", target: 5, label: (n) => `물건 ${n}번 제작하기` },
+    { id: "fence", target: 3, label: (n) => `울타리 ${n}개 세우기` },
+    { id: "card", target: 3, label: (n) => `강화 카드 ${n}장 고르기` }
+  ];
+  const DAILY_CH_REWARD = 60;
+  const ATTEND_REWARDS = [40, 60, 80, 100, 120, 150, 300];
+  function localDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function yesterdayStr() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return localDateStr(d);
+  }
+  function getDailyCh() {
+    const t = localDateStr();
+    let o = readJsonKey(DAILY_CH_KEY);
+    if (o.date !== t || !Array.isArray(o.list)) {
+      let h = 7;
+      for (const c of t) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
+      const idx = [];
+      while (idx.length < 3) {
+        const i = h % DAILY_CH_POOL.length;
+        if (!idx.includes(i)) idx.push(i);
+        h = (Math.imul(h, 1103515245) + 12345) >>> 0;
+      }
+      o = { date: t, list: idx.map((i) => ({ id: DAILY_CH_POOL[i].id, target: DAILY_CH_POOL[i].target, prog: 0, claimed: false })) };
+      writeJsonKey(DAILY_CH_KEY, o);
+    }
+    return o;
+  }
+  function dailyChLabel(m) {
+    const d = DAILY_CH_POOL.find((p) => p.id === m.id);
+    return d ? d.label(m.target) : m.id;
+  }
+  /** 매일 도전 진행. asMax면 최댓값으로 기록(DAY 도달). 새로 완료된 도전 이름 배열을 돌려줌 */
+  function bumpDailyCh(id, n = 1, asMax = false) {
+    const o = getDailyCh();
+    const done = [];
+    let changed = false;
+    o.list.forEach((m) => {
+      if (m.id !== id || m.prog >= m.target) return;
+      m.prog = Math.min(m.target, asMax ? Math.max(m.prog, n) : m.prog + n);
+      changed = true;
+      if (m.prog >= m.target) done.push(dailyChLabel(m));
+    });
+    if (changed) writeJsonKey(DAILY_CH_KEY, o);
+    return done;
+  }
+  function claimDailyCh(i) {
+    const o = getDailyCh();
+    const m = o.list[i];
+    if (!m || m.claimed || m.prog < m.target) return 0;
+    m.claimed = true;
+    writeJsonKey(DAILY_CH_KEY, o);
+    setGold(getGold() + DAILY_CH_REWARD);
+    return DAILY_CH_REWARD;
+  }
+  function getAttend() {
+    const a = readJsonKey(ATTEND_KEY);
+    return { streak: a.streak || 0, last: a.last || "" };
+  }
+  function attendCanClaim() {
+    return getAttend().last !== localDateStr();
+  }
+  /** 오늘 받을 출석 칸(1~7). 어제 받았으면 이어서, 아니면 1일부터 */
+  function attendNextDay() {
+    const a = getAttend();
+    return a.last === yesterdayStr() ? (a.streak % 7) + 1 : 1;
+  }
+  function claimAttend() {
+    if (!attendCanClaim()) return 0;
+    const day = attendNextDay();
+    const g = ATTEND_REWARDS[day - 1];
+    writeJsonKey(ATTEND_KEY, { streak: day, last: localDateStr() });
+    setGold(getGold() + g);
+    return g;
+  }
+  function dailyHasReward() {
+    return attendCanClaim() || getDailyCh().list.some((m) => m.prog >= m.target && !m.claimed);
+  }
+
+  /** 타이틀 '매일 도전' 창: 7일 출석 + 오늘의 도전 3개 (골드는 영구 강화에 사용) */
+  function openDailyPanel(scene, onClose) {
+    const depth = 300;
+    const root = scene.add.container(GAME_W / 2, GAME_H / 2).setDepth(depth);
+    const block = scene.add.zone(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H).setInteractive().setDepth(depth - 1);
+    const PW = 760;
+    const PH = 470;
+    root.add([scene.add.rectangle(0, 0, GAME_W + 40, GAME_H + 40, 0x07040d, 0.7), drawUiPanel(scene, PW, PH, { lineY: -PH / 2 + 58 })]);
+    root.add(uiText(scene, 0, -PH / 2 + 30, "매일 도전 · 출석", 24, { stroke: "#140a22", strokeThickness: 5 }).setOrigin(0.5));
+    const zones = [];
+    let body = null;
+    const render = () => {
+      zones.forEach((z) => z.destroy());
+      zones.length = 0;
+      body?.destroy();
+      body = scene.add.container(0, 0);
+      root.add(body);
+      body.add(uiText(scene, PW / 2 - 30, -PH / 2 + 30, `보유 골드 ${getGold().toLocaleString("en-US")}G`, 14, { color: "#ffd86a" }).setOrigin(1, 0.5));
+      // 출석 7칸
+      const can = attendCanClaim();
+      const a = getAttend();
+      const next = can ? attendNextDay() : 0;
+      const got = can ? next - 1 : a.streak;
+      body.add(uiText(scene, -PW / 2 + 32, -PH / 2 + 82, can ? "출석 보상 · 오늘 칸을 눌러 받으세요" : "출석 보상 · 오늘은 받았어요. 내일 또 와요!", 15, { color: "#ffd86a" }).setOrigin(0, 0.5));
+      const BW = 88;
+      const BH = 78;
+      const by = -PH / 2 + 148;
+      ATTEND_REWARDS.forEach((g, i) => {
+        const day = i + 1;
+        const x = (i - 3) * (BW + 10);
+        const done = day <= got;
+        const today = can && day === next;
+        const gr = scene.add.graphics();
+        gr.fillStyle(today ? 0x6a3fc2 : done ? 0x2e2048 : 0x120b1c, 0.95);
+        gr.fillRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 12);
+        gr.lineStyle(2, today ? 0xffd86a : day === 7 ? 0xff9ad5 : 0x4a3d63, today ? 1 : 0.7);
+        gr.strokeRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 12);
+        body.add(gr);
+        body.add(uiText(scene, x, by - 22, `${day}일`, 13, { color: "#e9dcff" }).setOrigin(0.5));
+        body.add(uiText(scene, x, by + 2, `${g}G`, day === 7 ? 18 : 16, { color: day === 7 ? "#ff9ad5" : "#ffd86a" }).setOrigin(0.5));
+        body.add(uiText(scene, x, by + 25, done ? "✓ 받음" : today ? "받기!" : "", 11, { light: true, color: today ? "#ffffff" : "#a89ac2" }).setOrigin(0.5));
+        if (today) {
+          const z = scene.add.zone(GAME_W / 2 + x, GAME_H / 2 + by, BW, BH).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+          z.on("pointerup", () => {
+            const n = claimAttend();
+            if (n) playSfx(scene, "sfxCoin", 0.5);
+            render();
+          });
+          zones.push(z);
+        }
+      });
+      // 오늘의 도전 3개
+      const o = getDailyCh();
+      const my = -PH / 2 + 212;
+      body.add(uiText(scene, -PW / 2 + 32, my, "오늘의 도전 · 게임을 하면 자동으로 채워져요", 15, { color: "#ffd86a" }).setOrigin(0, 0.5));
+      o.list.forEach((m, i) => {
+        const y = my + 40 + i * 46;
+        const ok = m.prog >= m.target;
+        const gr = scene.add.graphics();
+        gr.fillStyle(0x120b1c, 0.9);
+        gr.fillRoundedRect(-PW / 2 + 28, y - 21, PW - 56, 42, 10);
+        body.add(gr);
+        body.add(uiText(scene, -PW / 2 + 46, y, dailyChLabel(m), 15, { color: "#ffffff" }).setOrigin(0, 0.5));
+        const bx = 10;
+        const bw = 150;
+        body.add(scene.add.rectangle(bx, y, bw, 10, 0x000000, 0.55).setOrigin(0, 0.5));
+        body.add(scene.add.rectangle(bx, y, Math.max(2, bw * (m.prog / m.target)), 10, ok ? 0x8eff9a : 0xffd86a, 1).setOrigin(0, 0.5));
+        body.add(uiText(scene, bx + bw + 10, y, `${m.prog}/${m.target}`, 13, { light: true, color: "#cbbfe3" }).setOrigin(0, 0.5));
+        const btnX = PW / 2 - 92;
+        const label = m.claimed ? "완료" : ok ? `받기 ${DAILY_CH_REWARD}G` : `${DAILY_CH_REWARD}G`;
+        const bg2 = scene.add.graphics();
+        bg2.fillStyle(m.claimed ? 0x2a2340 : ok ? 0x8f2df2 : 0x2a2340, 1);
+        bg2.fillRoundedRect(btnX - 56, y - 15, 112, 30, 15);
+        body.add(bg2);
+        body.add(uiText(scene, btnX, y, label, 13, { color: ok && !m.claimed ? "#ffffff" : "#8c7fa8" }).setOrigin(0.5));
+        if (ok && !m.claimed) {
+          const z = scene.add.zone(GAME_W / 2 + btnX, GAME_H / 2 + y, 116, 34).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+          z.on("pointerup", () => {
+            if (claimDailyCh(i)) playSfx(scene, "sfxCoin", 0.5);
+            render();
+          });
+          zones.push(z);
+        }
+      });
+      body.add(uiText(scene, 0, PH / 2 - 70, "매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요", 12, { light: true, color: "#a89ac2" }).setOrigin(0.5));
+    };
+    render();
+    const close = makePillButton(scene, GAME_W / 2, GAME_H / 2 + PH / 2 - 34, 150, 40, "닫기", { size: 17, variant: "secondary" }).setDepth(depth + 1);
+    const closeZone = scene.add.zone(GAME_W / 2, GAME_H / 2 + PH / 2 - 34, 160, 46).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+    root.setAlpha(0).setScale(0.96);
+    scene.tweens.add({ targets: root, alpha: 1, scale: 1, duration: 220, ease: "Back.easeOut" });
+    const done = () => {
+      zones.forEach((z) => z.destroy());
+      root.destroy();
+      block.destroy();
+      close.destroy();
+      closeZone.destroy();
+      scene.input.keyboard?.off("keydown-ESC", done);
+      onClose?.();
+    };
+    closeZone.on("pointerup", () => {
+      playSfx(scene, "sfxPaper", 0.4);
+      done();
+    });
+    scene.input.keyboard?.once("keydown-ESC", done);
+  }
+
   function openRecordsPanel(scene, onClose) {
     const depth = 300;
     const root = scene.add.container(GAME_W / 2, GAME_H / 2).setDepth(depth);
@@ -2272,6 +2499,30 @@
         playSfx(this, "sfxPaper", 0.4);
         openRecordsPanel(this, () => this.time.delayedCall(50, () => (recOpen = false)));
       });
+      // 매일 도전 · 출석 (엔딩·기록 왼쪽). 받을 보상이 있으면 빨간 점, 오늘 출석 전이면 자동으로 한 번 열림
+      const dbx = GAME_W - 78 - 140 - 136;
+      const db = this.add.container(dbx, GAME_H - 26).setDepth(20);
+      const dbg = this.add.graphics();
+      dbg.fillStyle(0x1e1030, 0.55);
+      dbg.fillRoundedRect(-62, -15, 124, 30, 15);
+      dbg.lineStyle(1.5, 0x8eff9a, 0.85);
+      dbg.strokeRoundedRect(-62, -15, 124, 30, 15);
+      const dot = this.add.circle(56, -12, 6, 0xff4d6d, 1).setStrokeStyle(2, 0xffffff, 0.9);
+      db.add([dbg, uiText(this, 0, 0, "◆ 매일 도전 · 출석", 13, { color: "#c8ffcf" }).setOrigin(0.5), dot]);
+      const refreshDot = () => dot.setVisible(dailyHasReward());
+      refreshDot();
+      const dbz = this.add.zone(dbx, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
+      const openDaily = () => {
+        if (leaving || recOpen) return;
+        recOpen = true;
+        playSfx(this, "sfxPaper", 0.4);
+        openDailyPanel(this, () => {
+          refreshDot();
+          this.time.delayedCall(50, () => (recOpen = false));
+        });
+      };
+      dbz.on("pointerup", openDaily);
+      if (attendCanClaim()) this.time.delayedCall(700, openDaily);
       const keyBegin = () => {
         if (recOpen) return;
         begin();
@@ -2931,7 +3182,7 @@
         hintPanel: null, hintBg: null, hintText: null, _hintCur: null, _hintQueue: [], _hintTimer: null, _shopTipPending: false,
         _survHint: null, duskArrow: null, _duskArrowUntil: 0, _buzzAt: 0, _hintHoldUntil: 0,
         waveActive: false, waveMonsters: [], tWave: null, waveBg: null,
-        isEscapeOpen: false, runaway: false, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
+        isEscapeOpen: false, runaway: false, _cardUi: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
         tarWarned: false, _gooLake: undefined, tarSink: 0, tarStick: 0,
         attackPointerId: null, joyPointerId: null, targetRingG: null, _glowObj: null, _glowFx: null, _pinching: false, occluders: [], tGem: null, subHud: null, subHudGeom: null, subBtnPos: null, subBtnG: null,
         isNoteOpen: false, nearNote: null, noteOverlay: null, noteSprites: null, quitMainBtn: null, quitHitGeom: null, _quitting: false, _mqShopFound: false, _mqBoughtWeapon: false, _mqFenceMade: 0, _mqTrapMade: 0, _mqToolMade: false, mainQuestIdx: 0, _mqCheckAt: 0, guideArrow: null, guideLabel: null, _guideTarget: null, mm: null, mmParts: null, explored: null, lvBadge: null, _bossWarnDay: 0, lalaAnimOn: false, _animOverride: null, lalaDir: "front", lalaAttackDir: null, _lalaKey: null, viewResetBtn: null, viewResetGeom: null, viewResetText: null, _pinch: null
@@ -2983,12 +3234,18 @@
 
       this._loadedFromSave = !!saved;
       this._bestDayAtStart = getBestDay();
+      // 이번 판 강화 카드 (이어하기면 저장된 것 그대로)
+      this.runBuffs = saved?.runBuffs ? { ...saved.runBuffs } : {};
+      this.runXp = saved?.runXp || 0;
+      this.runCardLv = saved?.runCardLv || 0;
+      this.cardPending = 0;
+      this.cardPickOpen = false;
       if (saved) {
         this.characterId = saved.characterId || data?.characterId || "lala";
         setXpCharacter(this.characterId);
         this.maskLevel = saved.maskLevel;
         this.elapsed = typeof saved.elapsed === "number" ? saved.elapsed : 0;
-        this.stats = charStats(this.characterId);
+        this.stats = applyRunBuffStats(charStats(this.characterId), this.runBuffs);
         this.maxHp = this.stats.maxHp;
         this.hp = Math.min(this.maxHp, typeof saved.hp === "number" ? saved.hp : this.maxHp);
         this.hunger = typeof saved.hunger === "number" ? saved.hunger : 100;
@@ -2998,7 +3255,7 @@
         setXpCharacter(this.characterId);
         this.maskLevel = data?.maskLevel || 1;
         this.elapsed = 0;
-        this.stats = charStats(this.characterId);
+        this.stats = applyRunBuffStats(charStats(this.characterId), this.runBuffs);
         this.maxHp = this.stats.maxHp;
         this.hp = this.maxHp;
         setLastCharacter(this.characterId);
@@ -4307,6 +4564,7 @@
         this._onPageHide = null;
       });
       this.createLevelBadge();
+      this.createRunCardBar();
       this.createQuestHud();
       this.updateQuestHud();
       this.checkMainQuest(true);
@@ -6234,6 +6492,7 @@
     bumpQuestCraft() {
       this.achBump("crafts", 1);
       this.runCrafts = (this.runCrafts || 0) + 1;
+      this.bumpDaily("craft");
       this.tutCrafted = true;
       this.bumpQuest("craft");
     }
@@ -6824,7 +7083,10 @@
         runCrafts: this.runCrafts || 0,
         runStuns: this.runStuns || 0,
         runNewBook: this.runNewBook || [],
-        runNewAch: this.runNewAch || []
+        runNewAch: this.runNewAch || [],
+        runBuffs: { ...(this.runBuffs || {}) },
+        runXp: this.runXp || 0,
+        runCardLv: this.runCardLv || 0
       };
     }
 
@@ -8766,7 +9028,7 @@
     whiffAttack(ang) {
       if (!this.equippedWeapon) return;
       if (this.isStunned()) return;
-      if (this.time.now - this.lastAttackAt < 300) return;
+      if (this.time.now - this.lastAttackAt < this.attackCd()) return;
       const w = this.equippedWeapon;
       const ranged = isRangedWeapon(w.id);
       if (ranged && !this.canAttackWithWeapon()) return;
@@ -9481,6 +9743,7 @@
       this.hp = Math.min(this.maxHp, this.hp + MUSHROOM_HP_HEAL);
       this.updateGauges();
       this.mushroomHealFloat();
+      this.bumpDaily("mush");
       // 버섯 채취: '뽁' 뽑는 소리 → 이어서 먹는 소리
       playSfx(this, "sfxPluck", 0.6);
       this.time.delayedCall(120, () => playSfx(this, "sfxEat", 0.4));
@@ -9731,6 +9994,7 @@
         if (slot.cx < 40 || slot.cx > WORLD_W - 40 || slot.cy < 40 || slot.cy > WORLD_H - 40) return "no";
         this.decrementEquippedItemStack(1);
         this.placeFenceAt(slot);
+        this.bumpDaily("fence");
         playSfx(this, "sfxBreakWood", 0.3);
         this.reconcileEquippedSlotAfterChange();
         return "ok";
@@ -10275,7 +10539,7 @@
       const meta = monsterSprite.getData("monster");
       if (!meta || !this.equippedWeapon) return;
       if (this.isStunned()) return;
-      if (this.time.now - this.lastAttackAt < 300) return;
+      if (this.time.now - this.lastAttackAt < this.attackCd()) return;
       this.lastAttackAt = this.time.now;
       if (dist(this.player, monsterSprite) > weaponRangeOf(this.equippedWeapon) + 14) {
         this.lastAttackAt = 0;
@@ -10316,7 +10580,7 @@
       if (!objectSprite || !objectSprite.active || !this.equippedWeapon) return;
       if (this.isStunned()) return;
       if (!objectSprite.getData("breakable")) return;
-      if (this.time.now - this.lastAttackAt < 300) return;
+      if (this.time.now - this.lastAttackAt < this.attackCd()) return;
       this.lastAttackAt = this.time.now;
       if (dist(this.player, objectSprite) > weaponRangeOf(this.equippedWeapon) + 10) {
         this.lastAttackAt = 0;
@@ -10415,6 +10679,10 @@
         this.spawnDropSprite(objectSprite.x - 22, objectSprite.y + 14, { kind: "consumable", id: "rock", key: "itemRock" }, 24);
       if (this.perk === "gatherer" && (objType === "tree" || objType === "bone"))
         this.spawnDropSprite(objectSprite.x - 22, objectSprite.y + 14, { kind: "consumable", id: dropId, key: dropKey }, 24);
+      // 강화 카드 '채집 손재주': 나무·돌·뼈 1개 더
+      if (this.runBuffs?.gather && (objType === "tree" || objType === "rock" || objType === "bone") && Math.random() < 0.25 * this.runBuffs.gather)
+        this.spawnDropSprite(objectSprite.x + 22, objectSprite.y + 16, objType === "rock" ? { kind: "consumable", id: "rock", key: "itemRock" } : { kind: "consumable", id: dropId, key: dropKey }, 24);
+      if (objType === "tree") this.bumpDaily("wood");
       if (objType === "tree") this.bumpQuestTree();
       else if (objType === "rock") this.bumpQuestRock();
       else if (objType === "crystal") this.bumpQuestCrystal();
@@ -10498,6 +10766,12 @@
       this.grantGold(goldRewardForMonster(meta) * (monsterSprite.getData("grave") ? 1.5 : 1), monsterSprite.x, monsterSprite.y - 22);
       if (monsterSprite.getData("lake")) this.lakeRespawnAt = this.time.now + 35000;
       this.runKills = (this.runKills || 0) + 1;
+      if (this.runBuffs?.leech && this.hp > 0 && this.hp < this.maxHp) {
+        const h = Math.min(3 * this.runBuffs.leech, this.maxHp - this.hp);
+        this.hp += h;
+        this.damageText(this.player.x, this.player.y - 88, `+${h}`, "heal");
+      }
+      this.bumpDaily("kill");
       if (this.perk === "lifesteal" && this.hp > 0 && this.hp < this.maxHp) {
         const h = Math.min(6, this.maxHp - this.hp);
         this.hp += h;
@@ -10777,6 +11051,7 @@
     }
 
     togglePause() {
+      if (this.cardPickOpen) return;
       if (this.isShopOpen) this.closeShop();
       if (this.isGameOver || this.tutorialBlocksPlay) return;
       if (this.isDiscardConfirmOpen) {
@@ -11042,12 +11317,176 @@
       if (before < GRAVE_UNLOCK_XP && after >= GRAVE_UNLOCK_XP) this.time.delayedCall(0, () => this.unlockGraveyard());
     }
 
+    attackCd() {
+      return 300 / (1 + 0.12 * (this.runBuffs?.haste || 0));
+    }
+
+    /** 매일 도전 진행 + 완료 알림 */
+    bumpDaily(id, n = 1, asMax = false) {
+      const done = bumpDailyCh(id, n, asMax);
+      done.forEach((label, i) =>
+        this.time.delayedCall(400 + i * 1600, () => {
+          if (this.isGameOver) return;
+          playSfx(this, "sfxCoin", 0.45);
+          this.showZoneBanner("매일 도전 완료!", `${label} · 타이틀의 매일 도전에서 ${DAILY_CH_REWARD}G 받기`);
+        })
+      );
+    }
+
+    /** 이번 판 경험치: 차면 강화 카드 대기열에 추가 */
+    addRunXp(n) {
+      this.runXp = (this.runXp || 0) + n;
+      let need = runCardNeed((this.runCardLv || 0) + (this.cardPending || 0));
+      while (this.runXp >= need) {
+        this.runXp -= need;
+        this.cardPending = (this.cardPending || 0) + 1;
+        need = runCardNeed((this.runCardLv || 0) + this.cardPending);
+      }
+      this.refreshRunCardBar();
+    }
+
+    createRunCardBar() {
+      const x = psd(71.5 + 101 + 22 + 64);
+      const y = psd(71.5) + 26;
+      const bg = this.add.rectangle(x, y, 132, 6, 0x000000, 0.55).setOrigin(0, 0.5).setScrollFactor(0).setDepth(1200);
+      const fill = this.add.rectangle(x, y, 2, 6, 0x8eff9a, 1).setOrigin(0, 0.5).setScrollFactor(0).setDepth(1201);
+      const t = uiText(this, x + 136, y, "", 9, { light: true, color: "#c8ffcf" }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(1201);
+      this.ui?.add?.([bg, fill, t]);
+      this.runCardBar = { fill, t };
+      this.refreshRunCardBar();
+    }
+
+    refreshRunCardBar() {
+      if (!this.runCardBar) return;
+      const need = runCardNeed((this.runCardLv || 0) + (this.cardPending || 0));
+      this.runCardBar.fill.width = Math.max(2, 132 * Math.min(1, (this.runXp || 0) / need));
+      this.runCardBar.t.setText(this.cardPending ? "강화!" : `강화 ${this.runCardLv || 0}`);
+    }
+
+    /** 매 프레임: 카드 고를 수 있으면 열기 · 회복 체질 · DAY 도달 도전 */
+    updateRunCardsTick(dt) {
+      if (this.cardPending > 0 && !this.cardPickOpen) this.tryOpenCardPick();
+      const regen = this.runBuffs?.regen || 0;
+      if (regen && this.hp > 0) {
+        this._regenMs = (this._regenMs || 0) + dt;
+        if (this._regenMs >= 5000) {
+          this._regenMs = 0;
+          if (this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + regen);
+        }
+      }
+      const day = Math.floor((this.elapsed || 0) / CYCLE_TOTAL_SECONDS) + 1;
+      if (day !== this._dcDay) {
+        this._dcDay = day;
+        this.bumpDaily("day", day, true);
+      }
+    }
+
+    tryOpenCardPick() {
+      if (this.isGameOver || this.isPaused || this.isShopOpen || this.isEscapeOpen || this.isNoteOpen || this.escaped || this.runaway) return;
+      if (this.tutorialActive || this.tutorialBlocksPlay || this.tutorialOverlayParts || this.isDiscardConfirmOpen) return;
+      if (this.time.now < (this._cardNextAt || 0)) return;
+      this.openCardPick();
+    }
+
+    openCardPick() {
+      const b = this.runBuffs || (this.runBuffs = {});
+      let pool = RUN_CARDS.filter((c) => c.id !== "supply" && (b[c.id] || 0) < c.max);
+      Phaser.Utils.Array.Shuffle(pool);
+      const picks = pool.slice(0, 3);
+      while (picks.length < 3) picks.push(RUN_CARDS.find((c) => c.id === "supply"));
+      // 배고프거나 목마르면 보급 상자가 한 장 섞일 수 있음
+      if ((this.hunger < 30 || this.thirst < 30) && !picks.some((c) => c.id === "supply") && Math.random() < 0.6) picks[2] = RUN_CARDS.find((c) => c.id === "supply");
+      this.cardPickOpen = true;
+      this.isPaused = true;
+      this.physics.world.isPaused = true;
+      this.player?.body?.setVelocity(0, 0);
+      playSfx(this, "sfxLevelUp", 0.6);
+      const parts = [];
+      const zones = [];
+      const D = 2300;
+      const dim = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.72).setScrollFactor(0).setDepth(D).setInteractive();
+      parts.push(dim);
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 178, "강화 카드!", 26, { color: "#ffd86a", stroke: "#2a1446", strokeThickness: 6 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 146, "이번 판에만 적용돼요 · 하나를 골라요", 14, { light: true, color: "#e9dcff" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
+      const CW = 196;
+      const CH = 236;
+      picks.forEach((c, i) => {
+        const cx = GAME_W / 2 + (i - 1) * (CW + 22);
+        const cy = GAME_H / 2 + 18;
+        const ct = this.add.container(cx, cy).setScrollFactor(0).setDepth(D + 1);
+        const g = this.add.graphics();
+        g.fillStyle(0x1e1030, 0.97);
+        g.fillRoundedRect(-CW / 2, -CH / 2, CW, CH, 18);
+        g.fillStyle(c.color, 0.9);
+        g.fillRoundedRect(-CW / 2, -CH / 2, CW, 54, { tl: 18, tr: 18, bl: 0, br: 0 });
+        g.lineStyle(3, c.color, 1);
+        g.strokeRoundedRect(-CW / 2, -CH / 2, CW, CH, 18);
+        const lvNow = b[c.id] || 0;
+        const title = uiText(this, 0, -CH / 2 + 27, c.name, 19, { color: "#1b0f22" }).setOrigin(0.5);
+        const desc = uiText(this, 0, -6, c.desc, 15, { color: "#ffffff", align: "center", lineSpacing: 6 }).setOrigin(0.5);
+        const lvT = uiText(this, 0, CH / 2 - 58, c.id === "supply" ? "즉시 받기" : `단계 ${lvNow} → ${lvNow + 1} (최대 ${c.max})`, 12, { light: true, color: "#cbbfe3" }).setOrigin(0.5);
+        const key = uiText(this, 0, CH / 2 - 26, this.isMobile ? "눌러서 고르기" : `${i + 1}번 키 · 클릭`, 12, { color: "#ffd86a" }).setOrigin(0.5);
+        ct.add([g, title, desc, lvT, key]);
+        ct.setScale(0.6).setAlpha(0);
+        this.tweens.add({ targets: ct, scale: 1, alpha: 1, duration: 260, delay: 80 * i, ease: "Back.easeOut" });
+        parts.push(ct);
+        const z = this.add.zone(cx, cy, CW, CH).setScrollFactor(0).setDepth(D + 2).setInteractive({ useHandCursor: true });
+        z.on("pointerover", () => ct.setScale(1.05));
+        z.on("pointerout", () => ct.setScale(1));
+        z.on("pointerup", () => this.pickCard(c));
+        zones.push(z);
+      });
+      const keys = ["ONE", "TWO", "THREE"];
+      const keyFns = keys.map((k, i) => {
+        const fn = () => this.pickCard(picks[i]);
+        this.input.keyboard?.on(`keydown-${k}`, fn);
+        return [k, fn];
+      });
+      this._cardUi = { parts, zones, keyFns, openedAt: this.time.now };
+    }
+
+    pickCard(c) {
+      const u = this._cardUi;
+      if (!u || !this.cardPickOpen) return;
+      if (this.time.now - u.openedAt < 350) return; // 열리자마자 누른 공격 클릭이 바로 골라지지 않게
+      u.parts.forEach((o) => o.destroy());
+      u.zones.forEach((o) => o.destroy());
+      u.keyFns.forEach(([k, fn]) => this.input.keyboard?.off(`keydown-${k}`, fn));
+      this._cardUi = null;
+      const b = this.runBuffs || (this.runBuffs = {});
+      if (c.id === "supply") {
+        addItemAcross(this.inventory, this.bag, "food", itemTextureKeyForId("food"), 1);
+        addItemAcross(this.inventory, this.bag, "water", itemTextureKeyForId("water"), 1);
+        if (this.bagOpen) this.refreshBagHud();
+      } else {
+        b[c.id] = (b[c.id] || 0) + 1;
+        const prevMax = this.maxHp;
+        const st = applyRunBuffStats(charStats(this.characterId), b);
+        if (this.perk === "nightVision") st.atkMul *= 1.2;
+        this.stats = st;
+        this.maxHp = st.maxHp;
+        if (c.id === "hp") this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - prevMax));
+      }
+      this.cardPending = Math.max(0, (this.cardPending || 0) - 1);
+      this.runCardLv = (this.runCardLv || 0) + 1;
+      this.cardPickOpen = false;
+      this.isPaused = false;
+      this.physics.world.isPaused = false;
+      this._cardNextAt = this.time.now + 500;
+      playSfx(this, "sfxCraft", 0.55);
+      this.flashInfo(`${c.name}! ${c.desc.replace(/\n/g, " ")}`);
+      this.refreshRunCardBar();
+      this.bumpDaily("card");
+      this.saveRunToStorage();
+    }
+
     grantXp(amount, worldX, worldY) {
       const n = Math.max(0, Math.floor(amount * (this.nightEvent === "fog" ? 1.5 : 1)));
       if (n <= 0) return;
       const before = getStoredTotalXp();
       const rankBefore = getXpRankInfo(before).code;
       addStoredXp(n);
+      this.addRunXp(n);
       const after = getStoredTotalXp();
       this.refreshXpLine();
       this.checkXpMilestones(before, after, rankBefore);
@@ -11599,6 +12038,7 @@
       this.nightEvent = ev.id;
       this.achBump?.("nightEvent", 1);
       this.runNights = (this.runNights || 0) + 1;
+      this.bumpDaily("night");
       this.time.delayedCall(2200, () => {
         if (this.isGameOver || this.nightEvent !== ev.id) return;
         this.showZoneBanner(`✦ ${ev.name} ✦`, ev.desc);
@@ -12406,7 +12846,7 @@
       }
       if (!this.isGameOver && !this.tutorialBlocksPlay) {
         this.slotKeys.forEach((key, i) => {
-          if (key && Phaser.Input.Keyboard.JustDown(key)) this.selectSlot(i);
+          if (key && Phaser.Input.Keyboard.JustDown(key) && !this.cardPickOpen) this.selectSlot(i);
         });
 
         if (this.discardKey && Phaser.Input.Keyboard.JustDown(this.discardKey) && !this.isPaused) {
@@ -12433,6 +12873,7 @@
       this.refreshCraftMenuHud();
 
       if (this.isGameOver) return;
+      if (!this.isPaused && !this.isGameOver) this.updateRunCardsTick(dt);
       if (this.isPaused) return;
       if (this.isDiscardConfirmOpen) return;
       if (this.isEscapeOpen) {
@@ -12469,7 +12910,7 @@
       const cycle = this.getCycleInfo();
       {
         // 낮/밤 밝기: 0(한낮) ~ 1(한밤), 해질녘·새벽은 부드럽게 전환
-        const d = Math.min(1.25, this.getDarkness(cycle) * (this.perk === "nightVision" ? 0.4 : 1) * (this.nightEvent === "fog" ? 1.3 : 1));
+        const d = Math.min(1.25, this.getDarkness(cycle) * (this.perk === "nightVision" ? 0.4 : 1) * (1 - 0.18 * (this.runBuffs?.lamp || 0)) * (this.nightEvent === "fog" ? 1.3 : 1));
         if (this.nightFx) this.nightFx.setAlpha(0.9 * d);
         if (this.nightShade) this.nightShade.setAlpha(0.72 * d);
         if (this.nightVignette) this.nightVignette.setAlpha(0.85 * d);
@@ -12500,7 +12941,7 @@
         this.player.body.setVelocity(0, 0);
       } else {
         // 검은 물: 끈적하게 느려짐(나온 뒤에도 잠깐 달라붙음)
-        v.normalize().scale(230 * (1 - 0.58 * (this.tarStick || 0)));
+        v.normalize().scale(230 * (1 + 0.08 * (this.runBuffs?.spd || 0)) * (1 - 0.58 * (this.tarStick || 0)));
         this.player.body.setVelocity(v.x, v.y);
         if (PERF_ON) perfMark("input");
       }
