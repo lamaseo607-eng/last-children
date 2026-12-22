@@ -175,7 +175,7 @@
   const DAY_PHASE_SECONDS = 60;
   const NIGHT_PHASE_SECONDS = 50;
   const CYCLE_TOTAL_SECONDS = DAY_PHASE_SECONDS + NIGHT_PHASE_SECONDS;
-  /** 단계 목표: DAY 20 시작까지 버티면 탈출, 매일 밤 나이트 습격, DAY 5·10·15 발광나방, DAY 19 발광나방 여왕 */
+  /** 단계 목표: DAY 20 시작까지 버티면 탈출, 매일 밤 나이트 습격(DAY 10 만월 밤은 쉼), DAY 5·15 발광나방, DAY 19 발광나방 여왕 */
   const ESCAPE_DAY = 20;
   const BOSS_DAYS = [5, 10, 15];
   /** 나이트 습격 편성: [발광벌레 Lv1 수, 발광벌레 Lv2 수, 발광나방] (DAY 19는 발광나방 여왕) */
@@ -540,6 +540,7 @@
     placedFence: "asset/world/craft/placed_fence.png",
     placedFenceV: "asset/world/craft/placed_fence_v.png",
     placedLantern: "asset/world/craft/placed_lantern.png",
+    ghostPeddler: "asset/world/npc/ghost_peddler.png",
     placedFenceStone: "asset/world/craft/placed_fence_stone.png",
     placedFenceVStone: "asset/world/craft/placed_fence_v_stone.png",
     placedTrap: "asset/world/craft/placed_trap.png",
@@ -1370,6 +1371,13 @@
     { tab: 1, id: "bomb", kind: "item", price: 90, count: 3, desc: "보조무기 · 우클릭 투척" },
     { tab: 1, id: "dynamite", kind: "item", price: 180, count: 2, desc: "보조무기 · 큰 폭발" }
   ];
+  /** 만월 밤 보따리장수 유령의 스페셜 상품 (한 밤에 하나씩만) */
+  const PEDDLER_ITEMS = [
+    { id: "moonpotion", name: "달빛 물약", price: 60, desc: "HP·배고픔·목마름\n모두 가득", icon: "potion", color: 0x9fb4ff },
+    { id: "luckycard", name: "행운 카드", price: 90, desc: "강화 카드 1장을\n바로 골라요", icon: null, color: 0xffd86a },
+    { id: "dynapack", name: "다이너마이트\n꾸러미", price: 120, desc: "다이너마이트 ×3\n(상점보다 싸요)", icon: "dynamite", color: 0xff8a6a },
+    { id: "lanternset", name: "등불 세트", price: 40, desc: "등불 ×2\n몬스터를 느리게", icon: "lantern", color: 0xffc56a }
+  ];
   /** 보조무기: 우클릭(모바일은 전용 버튼)으로 던짐 */
   const SUB_WEAPONS = {
     bomb: { dmg: 45, r: 95, fuse: 650, objDmg: 0, key: "wBomb", h: 26 },
@@ -1456,7 +1464,7 @@
     { id: "ghost", tex: "decoGhost", name: "묘지 유령", desc: "유령 묘지를 떠도는 혼.\n울타리도 통과해요." },
     { id: "glow1", tex: "glow1", frame: 0, name: "발광벌레 Lv1", desc: "매일 밤 기어 오는\n애벌레. 수가 많아요." },
     { id: "glow2", tex: "glow2", frame: 0, name: "발광벌레 Lv2", desc: "DAY 3부터 날아와요.\n빠르고 더 아파요." },
-    { id: "raid", tex: "boss_moth", frame: 8, iconMul: 1.6, name: "발광나방", desc: "DAY 5·10·15 밤 보스.\n빨간 원을 피하세요!" },
+    { id: "raid", tex: "boss_moth", frame: 8, iconMul: 1.6, name: "발광나방", desc: "DAY 5·15 밤 보스.\nDAY 10은 만월이라 쉬어요.\n빨간 원을 피하세요!" },
     { id: "final", tex: "boss_moth", frame: 8, iconMul: 1.6, tint: 0xffc8e6, name: "발광나방 여왕", desc: "DAY 19 마지막 밤 보스.\n넘기면 탈출이에요!" }
   ];
   const BESTIARY_KEY = "lastChildren_bestiary";
@@ -3270,7 +3278,7 @@
         hintPanel: null, hintBg: null, hintText: null, _hintCur: null, _hintQueue: [], _hintTimer: null, _shopTipPending: false,
         _survHint: null, duskArrow: null, _duskArrowUntil: 0, _buzzAt: 0, _hintHoldUntil: 0,
         waveActive: false, waveMonsters: [], tWave: null, waveBg: null,
-        isEscapeOpen: false, runaway: false, _cardUi: null, lanterns: [], weather: null, weatherNow: null, wxFx: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
+        isEscapeOpen: false, runaway: false, _cardUi: null, lanterns: [], peddler: null, peddlerOpen: false, nearPeddler: false, peddlerPrompt: null, _peddlerUi: null, peddlerBought: null, _peddlerDay: null, _peddlerBoughtDay: null, weather: null, weatherNow: null, wxFx: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
         tarWarned: false, _gooLake: undefined, tarSink: 0, tarStick: 0,
         attackPointerId: null, joyPointerId: null, targetRingG: null, _glowObj: null, _glowFx: null, _pinching: false, occluders: [], tGem: null, subHud: null, subHudGeom: null, subBtnPos: null, subBtnG: null,
         isNoteOpen: false, nearNote: null, noteOverlay: null, noteSprites: null, quitMainBtn: null, quitHitGeom: null, _quitting: false, _mqShopFound: false, _mqBoughtWeapon: false, _mqFenceMade: 0, _mqTrapMade: 0, _mqToolMade: false, mainQuestIdx: 0, _mqCheckAt: 0, guideArrow: null, guideLabel: null, _guideTarget: null, mm: null, mmParts: null, explored: null, lvBadge: null, _bossWarnDay: 0, lalaAnimOn: false, _animOverride: null, lalaDir: "front", lalaAttackDir: null, _lalaKey: null, viewResetBtn: null, viewResetGeom: null, viewResetText: null, _pinch: null
@@ -3329,6 +3337,7 @@
       this.cardPending = 0;
       this.cardPickOpen = false;
       this._savedWeather = saved?.weather || null;
+      this._savedPeddler = saved?.peddlerBought ? { list: saved.peddlerBought, day: saved.peddlerBoughtDay } : null;
       if (saved) {
         this.characterId = saved.characterId || data?.characterId || "lala";
         setXpCharacter(this.characterId);
@@ -3714,6 +3723,10 @@
           Phaser.Geom.Rectangle.Contains(this.shopPromptGeom, pointer.x / UI_ZOOM, pointer.y / UI_ZOOM)
         ) {
           this.openShop();
+          return;
+        }
+        if (this.peddlerPrompt?.visible && this.peddlerPromptGeom && Phaser.Geom.Rectangle.Contains(this.peddlerPromptGeom, pointer.x / UI_ZOOM, pointer.y / UI_ZOOM)) {
+          this.openPeddler();
           return;
         }
         if (this.isDiscardConfirmOpen) {
@@ -5972,7 +5985,9 @@
         const dIdx = Math.floor(this.elapsed / CYCLE_TOTAL_SECONDS);
         this.flashInfo(
           cycle.isNight
-            ? "밤이 되었어요 — 몬스터가 강해져요!"
+            ? this.isMoonNight()
+              ? "만월의 밤 — 오늘은 습격이 쉬어가요. 보따리장수 유령이 찾아왔어요!"
+              : "밤이 되었어요 — 몬스터가 강해져요!"
             : dIdx > 0 && !this.escaped
               ? `DAY ${dIdx + 1} 아침 — 몬스터가 점점 늘어나고 있어요…`
               : "아침이 밝았어요."
@@ -5999,7 +6014,9 @@
           }
           this.refreshXpLine();
         }
-        if (cycle.isNight && !this.escaped) {
+        if (cycle.isNight && !this.escaped && this.isMoonNight(dayNow)) {
+          // 만월 밤: 습격·보스·밤 이벤트 없음 (보따리장수는 updateWeather에서 등장)
+        } else if (cycle.isNight && !this.escaped) {
           if (dayNow === FINAL_BOSS_DAY) this.spawnRaidBoss(true);
           else if (BOSS_DAYS.includes(dayNow)) this.spawnRaidBoss(false);
           // 나이트 습격: DAY 1부터 매일 밤 발광벌레 무리 (보스 밤에는 발광나방과 함께)
@@ -7199,7 +7216,9 @@
         runBuffs: { ...(this.runBuffs || {}) },
         runXp: this.runXp || 0,
         runCardLv: this.runCardLv || 0,
-        weather: this.weather || null
+        weather: this.weather || null,
+        peddlerBought: this.peddlerBought || null,
+        peddlerBoughtDay: this._peddlerBoughtDay || null
       };
     }
 
@@ -7261,9 +7280,10 @@
       if (this._bossWarnDay === day) return;
       this._bossWarnDay = day;
       // 발광나방이 오는 날: 아침에 경고음 + 보스 등장 예고
-      if (day === FINAL_BOSS_DAY || BOSS_DAYS.includes(day)) this.time.delayedCall(4200, () => this.showBossWarning(day === FINAL_BOSS_DAY, "day"));
+      if ((day === FINAL_BOSS_DAY || BOSS_DAYS.includes(day)) && !this.isMoonNight(day)) this.time.delayedCall(4200, () => this.showBossWarning(day === FINAL_BOSS_DAY, "day"));
       const tomorrow = day + 1;
       if (tomorrow === FINAL_BOSS_DAY) this.showZoneBanner("내일 밤, 발광나방 여왕이 옵니다!", `DAY ${FINAL_BOSS_DAY} 나이트 습격 · 무기와 체력을 준비하세요`);
+      else if (this.isMoonNight(tomorrow)) this.time.delayedCall(2600, () => this.showZoneBanner("내일 밤은 만월!", "습격이 쉬어가고, 보따리장수 유령이 스페셜 물건을 팔러 와요"));
       else if (BOSS_DAYS.includes(tomorrow)) this.showZoneBanner("내일 밤, 발광나방이 옵니다!", `DAY ${tomorrow} 나이트 습격 · 무기와 체력을 준비하세요`);
     }
 
@@ -8393,6 +8413,8 @@
           this.closeShop();
         } else if (this.nearShop && !this.isPaused) {
           this.openShop();
+        } else if (this.nearPeddler && !this.isPaused && !this.peddlerOpen) {
+          this.openPeddler();
         } else if (this.shouldPriorityCraftWithE()) {
           this.useEquippedItem();
         } else if (!this.tryGatherNearestMushroomWithKey()) {
@@ -11208,6 +11230,10 @@
 
     togglePause() {
       if (this.cardPickOpen) return;
+      if (this.peddlerOpen) {
+        this.closePeddler();
+        return;
+      }
       if (this.isShopOpen) this.closeShop();
       if (this.isGameOver || this.tutorialBlocksPlay) return;
       if (this.isDiscardConfirmOpen) {
@@ -11543,10 +11569,246 @@
       const w = this.escaped ? null : weatherOfDay(this.weather, day);
       if (w !== this.weatherNow) this.setWeather(w);
       // 만월: 밤에만 은은한 푸른 달빛
-      if (this.wxFx?.moonTint) {
-        const night = this.getCycleInfo().isNight;
-        this.wxFx.moonTint.setAlpha(night ? 1 : 0);
+      const night = this.getCycleInfo().isNight;
+      if (this.wxFx?.moonTint) this.wxFx.moonTint.setAlpha(night ? 1 : 0);
+      // 만월 밤: 보따리장수 유령 (아침이 되면 떠남)
+      if (w === "moon" && night && !this.peddler && !this.isGameOver) this.spawnPeddler(day);
+      else if (this.peddler && (w !== "moon" || !night)) this.leavePeddler();
+      if (this.peddler) this.updatePeddler();
+    }
+
+    isMoonNight(day) {
+      const d = day ?? Math.floor((this.elapsed || 0) / CYCLE_TOTAL_SECONDS) + 1;
+      const w = this.weather || this._savedWeather;
+      return !!w && weatherOfDay(w, d) === "moon";
+    }
+
+    spawnPeddler(day) {
+      if (this._savedPeddler) {
+        if (this._savedPeddler.day === day) {
+          this.peddlerBought = this._savedPeddler.list.slice();
+          this._peddlerBoughtDay = day;
+        }
+        this._savedPeddler = null;
       }
+      if (this._peddlerBoughtDay !== day) {
+        this.peddlerBought = [];
+        this._peddlerBoughtDay = day;
+      }
+      this._peddlerDay = day;
+      // 플레이어 근처의 빈 자리(호수·상점 피해서)
+      const p = this.player;
+      let x = p.x + 230;
+      let y = p.y - 30;
+      const tries = [[230, -30], [-230, -30], [0, -200], [0, 200], [300, 120], [-300, 120]];
+      for (const [dx, dy] of tries) {
+        const tx = Phaser.Math.Clamp(p.x + dx, 120, WORLD_W - 120);
+        const ty = Phaser.Math.Clamp(p.y + dy, 140, WORLD_H - 120);
+        if (!isReservedSpot(tx, ty, 80) && Math.abs(ty - FENCE_Y) > 60) {
+          x = tx;
+          y = ty;
+          break;
+        }
+      }
+      const glow = this.add.image(x, y + 6, "fxWarmGlow").setDisplaySize(230, 120).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setDepth(-0.7);
+      const img = this.add.image(x, y, "ghostPeddler").setOrigin(0.5, 0.84);
+      fitToHeight(img, 128);
+      this.ySort?.(img);
+      img.setAlpha(0);
+      this.tweens.add({ targets: img, alpha: 0.96, duration: 900 });
+      this.tweens.add({ targets: glow, alpha: 0.5, duration: 900 });
+      this.tweens.add({ targets: img, y: y - 7, duration: 1400, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      const tag = uiText(this, x, y - 132, "보따리장수", 13, { color: "#ffe9a8", stroke: "#2a1446", strokeThickness: 4 }).setOrigin(0.5).setDepth(950);
+      this.peddler = { x, y, img, glow, tag, sayAt: 0 };
+      if (!this.peddlerPrompt) {
+        const pw = 210;
+        const ph = 42;
+        const pY = SLOT_Y - 112;
+        this.peddlerPrompt = makePillButton(this, GAME_W / 2, pY, pw, ph, this.isMobile ? "보따리 열기" : "보따리 열기  (E)", { size: 17 }).setScrollFactor(0).setDepth(1500).setVisible(false);
+        this.peddlerPrompt.list.forEach((ch) => ch.setScrollFactor?.(0));
+        this.assignCameraLayers?.();
+        this.peddlerPromptGeom = new Phaser.Geom.Rectangle(GAME_W / 2 - pw / 2 - 4, pY - ph / 2 - 8, pw + 8, ph + 14);
+      }
+      this.time.delayedCall(1200, () => this.peddlerSay("만월에만 오는 보따리장수야~ 구경하고 가!"));
+    }
+
+    leavePeddler() {
+      const pd = this.peddler;
+      if (!pd) return;
+      this.peddler = null;
+      this.nearPeddler = false;
+      if (this.peddlerOpen) this.closePeddler();
+      this.peddlerPrompt?.setVisible(false);
+      this.peddlerSay("해가 뜨네… 다음 만월에 또 보자~", pd);
+      [pd.img, pd.glow, pd.tag].forEach((o) => {
+        this.tweens.killTweensOf(o);
+        this.tweens.add({ targets: o, alpha: 0, y: o.y - 30, duration: 1400, delay: 600, onComplete: () => o.destroy() });
+      });
+    }
+
+    peddlerSay(msg, pdArg) {
+      const pd = pdArg || this.peddler;
+      if (!pd) return;
+      pd.bubble?.destroy();
+      const t = this.add.text(0, 0, msg, { fontSize: "13px", color: "#2a1840", fontStyle: "bold", align: "center" }).setOrigin(0.5);
+      const w = t.width + 22;
+      const h = t.height + 12;
+      const g = this.add.graphics();
+      g.fillStyle(0xfff7e6, 1);
+      g.lineStyle(3, 0x24132f, 1);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      g.strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      g.fillTriangle(-6, h / 2 - 1, 6, h / 2 - 1, 0, h / 2 + 8);
+      const c = this.add.container(pd.x, pd.y - 160, [g, t]).setDepth(955).setScale(0.3).setAlpha(0);
+      pd.bubble = c;
+      this.tweens.add({ targets: c, scale: 1, alpha: 1, duration: 260, ease: "Back.easeOut" });
+      this.tweens.add({ targets: c, alpha: 0, delay: 3200, duration: 400, onComplete: () => c.destroy() });
+    }
+
+    updatePeddler() {
+      const pd = this.peddler;
+      if (!pd || !this.player) return;
+      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, pd.x, pd.y);
+      this.nearPeddler = d < 120;
+      if (pd.img.active) this.ySort?.(pd.img);
+      this.peddlerPrompt?.setVisible(this.nearPeddler && !this.peddlerOpen && !this.isPaused && !this.isGameOver && !this.isShopOpen);
+      if (d < 360 && !this.nearPeddler && this.time.now > pd.sayAt) {
+        pd.sayAt = this.time.now + 14000;
+        this.peddlerSay(Phaser.Utils.Array.GetRandom(["이쪽이야~ 귀한 물건 있어!", "오늘 밤만 파는 거야, 히히", "달빛 물약 한 병 어때?"]));
+      }
+    }
+
+    openPeddler() {
+      if (!this.peddler || this.peddlerOpen || this.isGameOver || this.cardPickOpen) return;
+      if (this.bagOpen) this.toggleBag(false);
+      this.peddlerOpen = true;
+      this.isPaused = true;
+      this.physics.world.isPaused = true;
+      this.player?.body?.setVelocity(0, 0);
+      this.peddlerPrompt?.setVisible(false);
+      playSfx(this, "sfxCoin", 0.35);
+      const D = 2300;
+      const parts = [];
+      const zones = [];
+      parts.push(this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.72).setScrollFactor(0).setDepth(D).setInteractive());
+      const face = this.add.image(GAME_W / 2 - 200, GAME_H / 2 - 168, "ghostPeddler").setScrollFactor(0).setDepth(D + 1);
+      fitToHeight(face, 92);
+      parts.push(face);
+      parts.push(uiText(this, GAME_W / 2 + 20, GAME_H / 2 - 186, "보따리장수 유령", 26, { color: "#ffe9a8", stroke: "#2a1446", strokeThickness: 6 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
+      parts.push(uiText(this, GAME_W / 2 + 20, GAME_H / 2 - 154, "만월의 밤에만 파는 스페셜 물건 · 하나씩만 살 수 있어요", 13, { light: true, color: "#e9dcff" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
+      const goldT = uiText(this, GAME_W / 2 + 20, GAME_H / 2 - 128, "", 15, { color: "#ffd86a" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1);
+      parts.push(goldT);
+      const CW = 196;
+      const CH = 238;
+      const cards = [];
+      PEDDLER_ITEMS.forEach((it, i) => {
+        const cx = GAME_W / 2 + (i - 1.5) * (CW + 14);
+        const cy = GAME_H / 2 + 34;
+        const ct = this.add.container(cx, cy).setScrollFactor(0).setDepth(D + 1);
+        const g = this.add.graphics();
+        const icon = it.icon ? this.add.image(0, -CH / 2 + 84, itemTextureKeyForId(it.icon)) : uiText(this, 0, -CH / 2 + 84, "★", 40, { color: "#ffd86a", stroke: "#2a1446", strokeThickness: 6 }).setOrigin(0.5);
+        if (it.icon) fitToHeight(icon, 52);
+        const title = uiText(this, 0, -CH / 2 + 30, it.name, it.name.includes("\n") ? 15 : 18, { color: "#1b0f22", align: "center", lineSpacing: 2 }).setOrigin(0.5);
+        const desc = uiText(this, 0, 14, it.desc, 14, { color: "#ffffff", align: "center", lineSpacing: 5 }).setOrigin(0.5);
+        const btn = this.add.graphics();
+        const btnT = uiText(this, 0, CH / 2 - 30, "", 16, { color: "#ffffff" }).setOrigin(0.5);
+        ct.add([g, icon, title, desc, btn, btnT]);
+        ct.setScale(0.6).setAlpha(0);
+        this.tweens.add({ targets: ct, scale: 1, alpha: 1, duration: 260, delay: 70 * i, ease: "Back.easeOut" });
+        parts.push(ct);
+        cards.push({ it, ct, g, btn, btnT });
+        const z = this.add.zone(cx, cy, CW, CH).setScrollFactor(0).setDepth(D + 2).setInteractive({ useHandCursor: true });
+        z.on("pointerup", () => this.buyPeddlerItem(it, ct));
+        zones.push(z);
+      });
+      const closeY = GAME_H / 2 + 200;
+      const cb = makePillButton(this, GAME_W / 2, closeY, 150, 40, this.isMobile ? "닫기" : "닫기 (E)", { size: 16, variant: "secondary" }).setScrollFactor(0).setDepth(D + 1);
+      cb.list?.forEach((ch) => ch.setScrollFactor?.(0));
+      parts.push(cb);
+      const cz = this.add.zone(GAME_W / 2, closeY, 160, 46).setScrollFactor(0).setDepth(D + 2).setInteractive({ useHandCursor: true });
+      cz.on("pointerup", () => this.closePeddler());
+      zones.push(cz);
+      const keyFn = () => this.closePeddler();
+      this.input.keyboard?.on("keydown-E", keyFn);
+      this.input.keyboard?.on("keydown-ESC", keyFn);
+      const render = () => {
+        const gold = getGold();
+        goldT.setText(`보유 골드 ${gold.toLocaleString("en-US")} G`);
+        cards.forEach(({ it, g, btn, btnT }) => {
+          const sold = (this.peddlerBought || []).includes(it.id);
+          g.clear();
+          g.fillStyle(0x1e1030, 0.97);
+          g.fillRoundedRect(-CW / 2, -CH / 2, CW, CH, 18);
+          g.fillStyle(it.color, sold ? 0.35 : 0.92);
+          g.fillRoundedRect(-CW / 2, -CH / 2, CW, 56, { tl: 18, tr: 18, bl: 0, br: 0 });
+          g.lineStyle(3, it.color, sold ? 0.35 : 1);
+          g.strokeRoundedRect(-CW / 2, -CH / 2, CW, CH, 18);
+          btn.clear();
+          const can = !sold && gold >= it.price;
+          btn.fillStyle(sold ? 0x3a3048 : can ? 0x7b3fe4 : 0x4a3a5e, 1);
+          btn.fillRoundedRect(-62, CH / 2 - 47, 124, 34, 17);
+          btnT.setText(sold ? "구매 완료" : `${it.price} G`);
+          btnT.setColor(sold ? "#a99bbd" : can ? "#ffffff" : "#ff9f9f");
+        });
+      };
+      render();
+      this._peddlerUi = { parts, zones, keyFn, render, openedAt: this.time.now };
+      this.assignCameraLayers?.();
+    }
+
+    closePeddler() {
+      const u = this._peddlerUi;
+      if (!u) return;
+      if (this.time.now - u.openedAt < 250) return;
+      u.parts.forEach((o) => o.destroy());
+      u.zones.forEach((o) => o.destroy());
+      this.input.keyboard?.off("keydown-E", u.keyFn);
+      this.input.keyboard?.off("keydown-ESC", u.keyFn);
+      this._peddlerUi = null;
+      this.peddlerOpen = false;
+      this.isPaused = false;
+      this.physics.world.isPaused = false;
+      this._cardNextAt = this.time.now + 300;
+    }
+
+    buyPeddlerItem(it, ct) {
+      const u = this._peddlerUi;
+      if (!u || this.time.now - u.openedAt < 300) return;
+      this.peddlerBought = this.peddlerBought || [];
+      if (this.peddlerBought.includes(it.id)) return;
+      const gold = getGold();
+      const deny = (msg) => {
+        playSfx(this, "sfxDeny", 0.4);
+        this.tweens.add({ targets: ct, x: { from: ct.x - 6, to: ct.x }, duration: 260, ease: "Elastic.easeOut" });
+        this.flashInfo(msg);
+      };
+      if (gold < it.price) return deny(`골드가 부족해요 · ${it.price - gold} G 더 필요해요`);
+      const room = (id, cnt) => {
+        const r = (inv) => inv.reduce((n, e) => n + (!e ? 99 : e.slotKind === "item" && e.itemId === id ? 99 - (e.count || 1) : 0), 0);
+        return r(this.inventory) + r(this.bag) >= cnt;
+      };
+      if (it.id === "moonpotion") {
+        this.hp = this.maxHp;
+        this.hunger = 100;
+        this.thirst = 100;
+      } else if (it.id === "luckycard") {
+        this.cardPending = (this.cardPending || 0) + 1;
+      } else {
+        const id = it.id === "dynapack" ? "dynamite" : "lantern";
+        const n = it.id === "dynapack" ? 3 : 2;
+        if (!room(id, n)) return deny("빈 칸이 없어요! 슬롯이나 가방을 정리해 주세요.");
+        addItemAcross(this.inventory, this.bag, id, itemTextureKeyForId(id), n);
+        this.reconcileEquippedSlotAfterChange();
+        if (this.bagOpen) this.refreshBagHud();
+      }
+      setGold(gold - it.price);
+      if (this.tTotalXp) this.tTotalXp.setText(getGold().toLocaleString("en-US"));
+      this.peddlerBought.push(it.id);
+      playSfx(this, "sfxBuy", 0.5);
+      this.tweens.add({ targets: ct, scale: { from: 1.07, to: 1 }, duration: 220, ease: "Back.easeOut" });
+      this.flashInfo(it.id === "luckycard" ? "행운 카드! 창을 닫으면 강화 카드를 골라요" : `${it.name.replace(/\n/g, " ")} 구매!`);
+      u.render();
+      this.saveRunToStorage();
     }
 
     setWeather(w) {
@@ -11617,7 +11879,7 @@
     }
 
     tryOpenCardPick() {
-      if (this.isGameOver || this.isPaused || this.isShopOpen || this.isEscapeOpen || this.isNoteOpen || this.escaped || this.runaway) return;
+      if (this.isGameOver || this.peddlerOpen || this.isPaused || this.isShopOpen || this.isEscapeOpen || this.isNoteOpen || this.escaped || this.runaway) return;
       if (this.tutorialActive || this.tutorialBlocksPlay || this.tutorialOverlayParts || this.isDiscardConfirmOpen) return;
       if (this.time.now < (this._cardNextAt || 0)) return;
       this.openCardPick();
@@ -13081,7 +13343,7 @@
       }
       if (!this.isGameOver && !this.tutorialBlocksPlay) {
         this.slotKeys.forEach((key, i) => {
-          if (key && Phaser.Input.Keyboard.JustDown(key) && !this.cardPickOpen) this.selectSlot(i);
+          if (key && Phaser.Input.Keyboard.JustDown(key) && !this.cardPickOpen && !this.peddlerOpen) this.selectSlot(i);
         });
 
         if (this.discardKey && Phaser.Input.Keyboard.JustDown(this.discardKey) && !this.isPaused) {
