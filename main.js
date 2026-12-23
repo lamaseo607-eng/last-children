@@ -1493,6 +1493,54 @@
     { tab: 1, id: "bomb", kind: "item", price: 90, count: 3, desc: "보조무기 · 우클릭 투척" },
     { tab: 1, id: "dynamite", kind: "item", price: 180, count: 2, desc: "보조무기 · 큰 폭발" }
   ];
+  /** 부활권: 보유 수는 기기에 저장. 결제는 안드로이드 앱이 window.LCPay = { buy(productId) → Promise<boolean> }를 넣어주면 켜짐 */
+  const REVIVE_KEY = "lastChildren_reviveTickets";
+  const REVIVE_MAX_PER_RUN = 3;
+  const REVIVE_PRODUCTS = [
+    { id: "revive_1", count: 1, price: "1,300원" },
+    { id: "revive_3", count: 3, price: "3,300원", tag: "15% 할인" }
+  ];
+  function getReviveTickets() {
+    try {
+      return Math.max(0, parseInt(localStorage.getItem(REVIVE_KEY) || "0", 10) || 0);
+    } catch {
+      return 0;
+    }
+  }
+  function setReviveTickets(n) {
+    try {
+      localStorage.setItem(REVIVE_KEY, String(Math.max(0, n | 0)));
+    } catch {
+      /* ignore */
+    }
+  }
+  function purchaseAvailable() {
+    try {
+      if (window.LCPay && typeof window.LCPay.buy === "function") return true;
+      return /[?&]paytest=1/.test(location.search);
+    } catch {
+      return false;
+    }
+  }
+  /** 결제 성공 시 onDone(true). 실제 결제는 LCPay(Google Play 결제)가 처리, ?paytest=1 은 테스트 화면 */
+  function buyProduct(scene, product, onDone) {
+    if (window.LCPay && typeof window.LCPay.buy === "function") {
+      Promise.resolve(window.LCPay.buy(product.id))
+        .then((ok) => onDone(!!ok))
+        .catch(() => onDone(false));
+      return;
+    }
+    const D = 2600;
+    const bg = scene.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x000000, 0.85).setScrollFactor(0).setDepth(D).setInteractive();
+    const t = uiText(scene, GAME_W / 2, GAME_H / 2, `테스트 결제\n부활권 ${product.count}장 · ${product.price}`, 20, { align: "center", lineSpacing: 8 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1);
+    scene.assignCameraLayers?.();
+    setTimeout(() => {
+      bg.destroy();
+      t.destroy();
+      onDone(true);
+    }, 1500);
+  }
+
   /** 만월 밤 보따리장수 유령의 스페셜 상품 (한 밤에 하나씩만) */
   const PEDDLER_ITEMS = [
     { id: "moonpotion", name: "달빛 물약", price: 60, desc: "HP·배고픔·목마름\n모두 가득", icon: "potion", color: 0x9fb4ff },
@@ -3400,7 +3448,7 @@
         hintPanel: null, hintBg: null, hintText: null, _hintCur: null, _hintQueue: [], _hintTimer: null, _shopTipPending: false,
         _survHint: null, duskArrow: null, _duskArrowUntil: 0, _buzzAt: 0, _hintHoldUntil: 0,
         waveActive: false, waveMonsters: [], tWave: null, waveBg: null,
-        isEscapeOpen: false, runaway: false, _cardUi: null, lanterns: [], peddler: null, peddlerOpen: false, nearPeddler: false, peddlerPrompt: null, _peddlerUi: null, peddlerBought: null, _peddlerDay: null, _peddlerBoughtDay: null, weather: null, weatherNow: null, wxFx: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
+        isEscapeOpen: false, runaway: false, _cardUi: null, lanterns: [], reviveOpen: false, revivesUsed: 0, adReviveUsed: false, reviveShieldUntil: 0, _shieldHp: 0, peddler: null, peddlerOpen: false, nearPeddler: false, peddlerPrompt: null, _peddlerUi: null, peddlerBought: null, _peddlerDay: null, _peddlerBoughtDay: null, weather: null, weatherNow: null, wxFx: null, _dcDay: null, _regenMs: 0, _cardNextAt: 0, runCardBar: null, spits: [], _bgmWant: null, _bgmWant0: false, _bgmCheckAt: 0, fenceMap: null, fencePreview: null, _dangerFxReady: false, dangerVig: null, dangerBlur: null, _dangerTinted: false, escResult: null, escResultParts: null, escPage: 0, tGoal: null, _goalMsg: null,
         tarWarned: false, _gooLake: undefined, tarSink: 0, tarStick: 0,
         attackPointerId: null, joyPointerId: null, targetRingG: null, _glowObj: null, _glowFx: null, _pinching: false, occluders: [], tGem: null, subHud: null, subHudGeom: null, subBtnPos: null, subBtnG: null,
         isNoteOpen: false, nearNote: null, noteOverlay: null, noteSprites: null, quitMainBtn: null, quitHitGeom: null, _quitting: false, _mqShopFound: false, _mqBoughtWeapon: false, _mqFenceMade: 0, _mqTrapMade: 0, _mqToolMade: false, mainQuestIdx: 0, _mqCheckAt: 0, guideArrow: null, guideLabel: null, _guideTarget: null, mm: null, mmParts: null, explored: null, lvBadge: null, _bossWarnDay: 0, lalaAnimOn: false, _animOverride: null, lalaDir: "front", lalaAttackDir: null, _lalaKey: null, viewResetBtn: null, viewResetGeom: null, viewResetText: null, _pinch: null
@@ -3456,6 +3504,8 @@
       this.runBuffs = saved?.runBuffs ? { ...saved.runBuffs } : {};
       this.runXp = saved?.runXp || 0;
       this.runCardLv = saved?.runCardLv || 0;
+      this.revivesUsed = saved?.revivesUsed || 0;
+      this.adReviveUsed = !!saved?.adReviveUsed;
       this.cardPending = 0;
       this.cardPickOpen = false;
       this._savedWeather = saved?.weather || null;
@@ -7340,7 +7390,9 @@
         runCardLv: this.runCardLv || 0,
         weather: this.weather || null,
         peddlerBought: this.peddlerBought || null,
-        peddlerBoughtDay: this._peddlerBoughtDay || null
+        peddlerBoughtDay: this._peddlerBoughtDay || null,
+        revivesUsed: this.revivesUsed || 0,
+        adReviveUsed: !!this.adReviveUsed
       };
     }
 
@@ -11351,7 +11403,7 @@
     }
 
     togglePause() {
-      if (this.cardPickOpen) return;
+      if (this.cardPickOpen || this.reviveOpen) return;
       if (this.peddlerOpen) {
         this.closePeddler();
         return;
@@ -13754,11 +13806,161 @@
         });
       }
 
+      // 부활 직후 잠깐 무적
+      if (this.time.now < (this.reviveShieldUntil || 0)) this.hp = Math.max(this.hp, this._shieldHp || 1);
       if (this.hp <= 0) {
         this.hp = 0;
         this.updateGauges();
-        this.triggerGameOver();
+        if ((this.revivesUsed || 0) < REVIVE_MAX_PER_RUN && !this.escaped) this.openRevive();
+        else this.triggerGameOver();
       }
+    }
+
+    openRevive() {
+      if (this.reviveOpen || this.isGameOver) return;
+      this.reviveOpen = true;
+      if (this.peddlerOpen) this.closePeddler?.();
+      if (this.isShopOpen) this.closeShop?.();
+      if (this.bagOpen) this.toggleBag?.(false);
+      this.isPaused = true;
+      this.physics.world.isPaused = true;
+      this.player?.body?.setVelocity(0, 0);
+      this.playerBody?.setTint(0x8a8296);
+      playSfx(this, "sfxDeny", 0.5);
+      const D = 2300;
+      const parts = [];
+      const zones = [];
+      let busy = false;
+      let left = 10;
+      parts.push(this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x12030a, 0.78).setScrollFactor(0).setDepth(D).setInteractive());
+      parts.push(drawUiPanel(this, 560, 420).setPosition(GAME_W / 2, GAME_H / 2).setScrollFactor(0).setDepth(D + 1));
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 176, "쓰러졌어요…", 30, { color: "#ffb3c2", stroke: "#2a0d1a", strokeThickness: 6 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 2));
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 140, "부활권을 쓰면 지금 이 자리에서 다시 일어나요", 14, { light: true, color: "#e9dcff" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 2));
+      const timerT = uiText(this, GAME_W / 2 + 236, GAME_H / 2 - 176, "10", 22, { color: "#ffd86a", stroke: "#2a0d1a", strokeThickness: 5 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 2);
+      parts.push(timerT);
+      const tickets = getReviveTickets();
+      const leftRuns = REVIVE_MAX_PER_RUN - (this.revivesUsed || 0);
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 108, `보유 부활권 ${tickets}장 · 이번 판 남은 부활 ${leftRuns}번`, 14, { color: "#ffd86a" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 2));
+      const btn = (x, y, w, h, label, color, enabled, onClick, sub) => {
+        const g = this.add.graphics().setScrollFactor(0).setDepth(D + 2);
+        g.fillStyle(0x12081f, 0.6);
+        g.fillRoundedRect(x - w / 2, y - h / 2 + 3, w, h, h / 2);
+        g.fillStyle(enabled ? color : 0x3a2c55, 1);
+        g.fillRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
+        g.fillStyle(0xffffff, enabled ? 0.16 : 0.05);
+        g.fillRoundedRect(x - w / 2 + 8, y - h / 2 + 4, w - 16, h * 0.3, h * 0.15);
+        parts.push(g);
+        parts.push(uiText(this, x, sub ? y - 8 : y, label, 17, { color: enabled ? "#ffffff" : "#8c7fa8", stroke: "#1a0c2a", strokeThickness: enabled ? 4 : 0 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 3));
+        if (sub) parts.push(uiText(this, x, y + 12, sub, 11, { light: true, color: enabled ? "#fff3c4" : "#8c7fa8" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 3));
+        if (!enabled) return;
+        const z = this.add.zone(x, y, w, h).setScrollFactor(0).setDepth(D + 4).setInteractive({ useHandCursor: true });
+        z.on("pointerup", () => {
+          if (busy) return;
+          onClick();
+        });
+        zones.push(z);
+      };
+      const cx = GAME_W / 2;
+      const cy = GAME_H / 2;
+      const close = () => {
+        timer?.remove();
+        parts.forEach((o) => o.destroy());
+        zones.forEach((o) => o.destroy());
+        this.reviveOpen = false;
+      };
+      const giveUp = () => {
+        close();
+        this.triggerGameOver();
+      };
+      const doRevive = () => {
+        close();
+        this.revivePlayer();
+      };
+      btn(cx, cy - 62, 360, 48, tickets > 0 ? "부활권 사용하기" : "부활권이 없어요", 0x9b3df5, tickets > 0, () => {
+        setReviveTickets(getReviveTickets() - 1);
+        doRevive();
+      });
+      let rowY = cy - 4;
+      if (rewardedAdAvailable() && !this.adReviveUsed) {
+        btn(cx, rowY, 360, 46, "▶ 광고 보고 부활 (1회)", 0x2f9e5a, true, () => {
+          busy = true;
+          showRewardedAd(this, "revive", () => {
+            this.adReviveUsed = true;
+            busy = false;
+            doRevive();
+          });
+          // 광고를 끝까지 안 보면 다시 누를 수 있게
+          setTimeout(() => (busy = false), 4500);
+        });
+        rowY += 58;
+      }
+      if (purchaseAvailable()) {
+        REVIVE_PRODUCTS.forEach((pr, i) => {
+          const x = cx + (i === 0 ? -92 : 92);
+          btn(x, rowY + 4, 172, 52, `부활권 ${pr.count}장`, i === 0 ? 0x7b4fd0 : 0xd8487a, true, () => {
+            busy = true;
+            buyProduct(this, pr, (ok) => {
+              busy = false;
+              if (!ok) return this.flashInfo("결제가 취소됐어요.");
+              setReviveTickets(getReviveTickets() + pr.count - 1);
+              this.flashInfo(`부활권 ${pr.count}장 구매! 1장을 바로 사용했어요.`);
+              doRevive();
+            });
+          }, pr.tag ? `${pr.price} · ${pr.tag}` : pr.price);
+        });
+        rowY += 66;
+      }
+      btn(cx, cy + 162, 200, 40, "포기하기", 0x4a3a5e, true, giveUp);
+      this.assignCameraLayers?.();
+      // 10초 안에 고르지 않으면 게임 오버 (결제·광고 중엔 멈춤)
+      const timer = this.time.addEvent({
+        delay: 1000,
+        loop: true,
+        callback: () => {
+          if (busy) return;
+          left--;
+          timerT.setText(String(left));
+          if (left <= 3) timerT.setColor("#ff6b81");
+          if (left <= 0) giveUp();
+        }
+      });
+    }
+
+    revivePlayer() {
+      this.revivesUsed = (this.revivesUsed || 0) + 1;
+      this.hp = Math.round(this.maxHp * 0.6);
+      this.hunger = Math.max(this.hunger, 50);
+      this.thirst = Math.max(this.thirst, 50);
+      this._shieldHp = this.hp;
+      this.reviveShieldUntil = this.time.now + 3000;
+      this.isPaused = false;
+      this.physics.world.isPaused = false;
+      this.playerBody?.clearTint();
+      this.updateGauges();
+      const px = this.player.x;
+      const py = this.player.y;
+      // 주변 몬스터를 밀어내고 잠시 공격 못 하게
+      this.monsters?.getChildren().forEach((m) => {
+        if (!m.active) return;
+        const d = Phaser.Math.Distance.Between(px, py, m.x, m.y);
+        const meta = m.getData("meta");
+        if (meta) meta.canHitAt = Math.max(meta.canHitAt || 0, this.time.now + 2500);
+        if (d < 280 && !m.getData("raid")) {
+          const a = Math.atan2(m.y - py, m.x - px);
+          this.tweens.add({ targets: m, x: m.x + Math.cos(a) * (300 - d), y: m.y + Math.sin(a) * (300 - d) * 0.7, duration: 380, ease: "Quad.easeOut" });
+        }
+      });
+      // 빛 기둥 + 고리
+      const glow = this.add.image(px, py - 30, "fxWarmGlow").setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(260, 260).setDepth(940);
+      this.tweens.add({ targets: glow, alpha: 0, scale: glow.scale * 1.6, duration: 900, onComplete: () => glow.destroy() });
+      const ring = this.add.circle(px, py, 30).setStrokeStyle(6, 0xffe27a, 1).setDepth(941);
+      this.tweens.add({ targets: ring, radius: 260, alpha: 0, duration: 700, ease: "Quad.easeOut", onComplete: () => ring.destroy() });
+      this.cameras.main.flash(260, 255, 240, 200);
+      playSfx(this, "sfxCoin", 0.6);
+      // 무적 동안 깜빡임
+      if (this.playerBody) this.tweens.add({ targets: this.playerBody, alpha: { from: 0.45, to: 1 }, duration: 150, yoyo: true, repeat: 9, onComplete: () => this.playerBody?.setAlpha(1) });
+      this.flashInfo(`다시 일어났어요! 3초간 무적 · 이번 판 남은 부활 ${REVIVE_MAX_PER_RUN - this.revivesUsed}번`);
+      this.saveRunToStorage();
     }
   }
 
