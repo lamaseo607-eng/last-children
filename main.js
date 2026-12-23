@@ -547,9 +547,6 @@
     dailyCloud: "asset/ui/daily/daily_cloud.png",
     dailyIconCard: "asset/ui/daily/icon_card.png",
     dailyIconGift: "asset/ui/daily/icon_gift.png",
-    menuTrophy: "asset/ui/daily/menu_trophy.png",
-    menuClapper: "asset/ui/daily/menu_clapper.png",
-    menuStar: "asset/ui/daily/menu_star.png",
     placedFenceStone: "asset/world/craft/placed_fence_stone.png",
     placedFenceVStone: "asset/world/craft/placed_fence_v_stone.png",
     placedTrap: "asset/world/craft/placed_trap.png",
@@ -914,33 +911,6 @@
   }
 
   /** 타이틀 '매일 도전' 창: 7일 출석 + 오늘의 도전 3개 (골드는 영구 강화에 사용) */
-  /** 타이틀 하단 서브 메뉴 버튼: 왼쪽 아이콘 + 글자, 보랏빛 캡슐 */
-  function makeTitleSubBtn(scene, x, y, w, icon, label, color = "#ffffff") {
-    const h = 36;
-    const ct = scene.add.container(x, y).setDepth(20);
-    const g = scene.add.graphics();
-    g.fillStyle(0x12081f, 0.55);
-    g.fillRoundedRect(-w / 2, -h / 2 + 3, w, h, h / 2);
-    g.fillStyle(0x2b1648, 0.95);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    g.fillStyle(0xffffff, 0.07);
-    g.fillRoundedRect(-w / 2 + 6, -h / 2 + 3, w - 12, 11, 6);
-    g.lineStyle(2.5, 0xf2c79a, 0.95);
-    g.strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    g.lineStyle(1.5, 0x6d4c8f, 0.9);
-    g.strokeRoundedRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8, h / 2 - 4);
-    const ic = scene.add.image(-w / 2 + 22, -2, icon);
-    fitToHeight(ic, 40);
-    const t = uiText(scene, -w / 2 + 44 + (w - 52) / 2, 0, label, 14, { color, stroke: "#1a0c2a", strokeThickness: 3 }).setOrigin(0.5);
-    ct.add([g, ic, t]);
-    ct.setSize(w, h);
-    const z = scene.add.zone(x, y, w, h + 6).setInteractive({ useHandCursor: true }).setDepth(21);
-    z.on("pointerover", () => scene.tweens.add({ targets: ct, scale: 1.05, duration: 120 }));
-    z.on("pointerout", () => scene.tweens.add({ targets: ct, scale: 1, duration: 120 }));
-    z.on("pointerdown", () => ct.setScale(0.96));
-    return { ct, z, t, ic };
-  }
-
   const DAILY_CH_ICON = { kill: "dIconBat", wood: "itemTree", mush: "objMushroom4", day: "dHudDial", night: "dIconLantern", craft: "dIconPickaxe", fence: "dIconFence", card: "dailyIconCard" };
   function openDailyPanel(scene, onClose) {
     const depth = 300;
@@ -2717,8 +2687,14 @@
       // 모바일 브라우저는 '손가락을 뗄 때'만 소리 있는 영상 재생을 허용 → pointerup 에서 시작
       startBtn.on("pointerup", begin);
       // 오프닝 다시 보기 (오른쪽 아래 작은 버튼)
-      const SUB_Y = GAME_H - 24;
-      const obz = makeTitleSubBtn(this, GAME_W - 14 - 68, SUB_Y, 136, "menuClapper", "오프닝 보기").z;
+      const ob = this.add.container(GAME_W - 78, GAME_H - 26).setDepth(20);
+      const obg = this.add.graphics();
+      obg.fillStyle(0x1e1030, 0.55);
+      obg.fillRoundedRect(-62, -15, 124, 30, 15);
+      obg.lineStyle(1.5, 0xffffff, 0.6);
+      obg.strokeRoundedRect(-62, -15, 124, 30, 15);
+      ob.add([obg, uiText(this, 0, 0, "▶ 오프닝 보기", 13).setOrigin(0.5)]);
+      const obz = this.add.zone(GAME_W - 78, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
       obz.on("pointerup", () => {
         if (leaving) return;
         playSfx(this, "sfxStartBtn");
@@ -2726,8 +2702,15 @@
       });
       // 엔딩 · 기록 (오프닝 보기 왼쪽)
       let recOpen = false;
+      const rb = this.add.container(GAME_W - 78 - 132, GAME_H - 26).setDepth(20);
+      const rbg = this.add.graphics();
+      rbg.fillStyle(0x1e1030, 0.55);
+      rbg.fillRoundedRect(-62, -15, 124, 30, 15);
+      rbg.lineStyle(1.5, 0xffd86a, 0.8);
+      rbg.strokeRoundedRect(-62, -15, 124, 30, 15);
       const nSeen = ENDINGS.filter((e) => readJsonKey(ENDINGS_KEY)[e.id]).length;
-      const rbz = makeTitleSubBtn(this, GAME_W - 14 - 136 - 10 - 74, SUB_Y, 148, "menuStar", `엔딩 ${nSeen}/${ENDINGS.length} · 기록`, "#ffe9a8").z;
+      rb.add([rbg, uiText(this, 0, 0, `★ 엔딩 ${nSeen}/${ENDINGS.length} · 기록`, 13, { color: "#ffe9a8" }).setOrigin(0.5)]);
+      const rbz = this.add.zone(GAME_W - 78 - 132, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
       rbz.on("pointerup", () => {
         if (leaving || recOpen) return;
         recOpen = true;
@@ -2735,23 +2718,18 @@
         openRecordsPanel(this, () => this.time.delayedCall(50, () => (recOpen = false)));
       });
       // 매일 도전 · 출석 (엔딩·기록 왼쪽). 받을 보상이 있으면 빨간 점, 오늘 출석 전이면 자동으로 한 번 열림
-      // START 버튼과 겹치지 않게 왼쪽 아래
-      const dbx = 14 + 78;
-      const dBtn = makeTitleSubBtn(this, dbx, SUB_Y, 156, "menuTrophy", "매일 도전 · 출석", "#fff3c4");
-      const dbz = dBtn.z;
-      const dot = this.add.circle(156 / 2 - 8, -13, 6, 0xff4d6d, 1).setStrokeStyle(2, 0xffffff, 0.9);
-      // 받을 보상이 있으면 트로피 옆에 반짝 표시
-      const spark = this.add.graphics();
-      spark.lineStyle(3, 0xffd34d, 1);
-      [[-156 / 2 + 2, -22, -156 / 2 - 6, -30], [-156 / 2 + 12, -26, -156 / 2 + 12, -36], [-156 / 2 - 6, -14, -156 / 2 - 15, -16]].forEach(([x1, y1, x2, y2]) => spark.lineBetween(x1, y1, x2, y2));
-      dBtn.ct.add([spark, dot]);
-      this.tweens.add({ targets: spark, alpha: { from: 1, to: 0.25 }, duration: 520, yoyo: true, repeat: -1 });
-      const refreshDot = () => {
-        const on = dailyHasReward();
-        dot.setVisible(on);
-        spark.setVisible(on);
-      };
+      const dbx = 78; // START 버튼과 겹치지 않게 왼쪽 아래로
+      const db = this.add.container(dbx, GAME_H - 26).setDepth(20);
+      const dbg = this.add.graphics();
+      dbg.fillStyle(0x1e1030, 0.55);
+      dbg.fillRoundedRect(-62, -15, 124, 30, 15);
+      dbg.lineStyle(1.5, 0x8eff9a, 0.85);
+      dbg.strokeRoundedRect(-62, -15, 124, 30, 15);
+      const dot = this.add.circle(56, -12, 6, 0xff4d6d, 1).setStrokeStyle(2, 0xffffff, 0.9);
+      db.add([dbg, uiText(this, 0, 0, "◆ 매일 도전 · 출석", 13, { color: "#c8ffcf" }).setOrigin(0.5), dot]);
+      const refreshDot = () => dot.setVisible(dailyHasReward());
       refreshDot();
+      const dbz = this.add.zone(dbx, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
       const openDaily = () => {
         if (leaving || recOpen) return;
         recOpen = true;
