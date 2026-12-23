@@ -541,6 +541,12 @@
     placedFenceV: "asset/world/craft/placed_fence_v.png",
     placedLantern: "asset/world/craft/placed_lantern.png",
     ghostPeddler: "asset/world/npc/ghost_peddler.png",
+    dailyBoard: "asset/ui/daily/daily_board.png",
+    dailySign: "asset/ui/daily/daily_sign.png",
+    dailyStamp: "asset/ui/daily/daily_stamp.png",
+    dailyCloud: "asset/ui/daily/daily_cloud.png",
+    dailyIconCard: "asset/ui/daily/icon_card.png",
+    dailyIconGift: "asset/ui/daily/icon_gift.png",
     placedFenceStone: "asset/world/craft/placed_fence_stone.png",
     placedFenceVStone: "asset/world/craft/placed_fence_v_stone.png",
     placedTrap: "asset/world/craft/placed_trap.png",
@@ -905,82 +911,154 @@
   }
 
   /** 타이틀 '매일 도전' 창: 7일 출석 + 오늘의 도전 3개 (골드는 영구 강화에 사용) */
+  const DAILY_CH_ICON = { kill: "dIconBat", wood: "itemTree", mush: "objMushroom4", day: "dHudDial", night: "dIconLantern", craft: "dIconPickaxe", fence: "dIconFence", card: "dailyIconCard" };
   function openDailyPanel(scene, onClose) {
     const depth = 300;
     const root = scene.add.container(GAME_W / 2, GAME_H / 2).setDepth(depth);
     const block = scene.add.zone(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H).setInteractive().setDepth(depth - 1);
-    const PW = 760;
+    const PW = 800;
     const PH = 470;
-    root.add([scene.add.rectangle(0, 0, GAME_W + 40, GAME_H + 40, 0x07040d, 0.7), drawUiPanel(scene, PW, PH, { lineY: -PH / 2 + 58 })]);
-    root.add(uiText(scene, 0, -PH / 2 + 30, "매일 도전 · 출석", 24, { stroke: "#140a22", strokeThickness: 5 }).setOrigin(0.5));
+    const BROWN = "#7a3f17";
+    root.add(scene.add.rectangle(0, 0, GAME_W + 40, GAME_H + 40, 0x0b0516, 0.72));
+    // 나무 액자 + 양피지
+    root.add(scene.add.image(0, 8, "dailyBoard").setDisplaySize(PW, PH));
+    // 엿보는 보따리장수 유령
+    const ghost = scene.add.image(-PW / 2 + 52, -PH / 2 + 34, "ghostPeddler").setAngle(-12);
+    fitToHeight(ghost, 108);
+    root.add(ghost);
+    scene.tweens.add({ targets: ghost, y: ghost.y - 5, angle: -8, duration: 1300, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    // 나무 간판 제목
+    root.add(scene.add.image(0, -PH / 2 + 18, "dailySign").setDisplaySize(372, 74));
+    root.add(uiText(scene, 0, -PH / 2 + 17, "매일 도전 · 출석", 30, { color: "#fff6e2", stroke: "#4a2410", strokeThickness: 7 }).setOrigin(0.5));
+    // 구름 장식
+    const c1 = scene.add.image(-PW / 2 + 36, PH / 2 + 4, "dailyCloud").setScale(0.46);
+    const c2 = scene.add.image(PW / 2 - 30, PH / 2 + 8, "dailyCloud").setScale(0.42).setFlipX(true);
+    root.add([c1, c2]);
     const zones = [];
     let body = null;
+    const header = (y, text) => {
+      body.add(uiText(scene, 0, y, `✦ ${text} ✦`, 16, { color: BROWN, stroke: "#fff4dc", strokeThickness: 3 }).setOrigin(0.5));
+    };
     const render = () => {
       zones.forEach((z) => z.destroy());
       zones.length = 0;
       body?.destroy();
       body = scene.add.container(0, 0);
       root.add(body);
-      body.add(uiText(scene, PW / 2 - 30, -PH / 2 + 30, `보유 골드 ${getGold().toLocaleString("en-US")}G`, 14, { color: "#ffd86a" }).setOrigin(1, 0.5));
+      // 보유 골드 (오른쪽 위)
+      const gp = scene.add.graphics();
+      gp.fillStyle(0x2a1446, 0.92);
+      gp.fillRoundedRect(PW / 2 - 186, -PH / 2 - 2, 170, 36, 18);
+      gp.lineStyle(2, 0x6b4aa0, 1);
+      gp.strokeRoundedRect(PW / 2 - 186, -PH / 2 - 2, 170, 36, 18);
+      body.add(gp);
+      const coin = scene.add.image(PW / 2 - 166, -PH / 2 + 16, "dCoin");
+      fitToHeight(coin, 24);
+      body.add(coin);
+      body.add(uiText(scene, PW / 2 - 148, -PH / 2 + 16, `보유 골드 ${getGold().toLocaleString("en-US")}G`, 14, { color: "#ffe39a" }).setOrigin(0, 0.5));
       // 출석 7칸
       const can = attendCanClaim();
       const a = getAttend();
       const next = can ? attendNextDay() : 0;
       const got = can ? next - 1 : a.streak;
-      body.add(uiText(scene, -PW / 2 + 32, -PH / 2 + 82, can ? "출석 보상 · 오늘 칸을 눌러 받으세요" : "출석 보상 · 오늘은 받았어요. 내일 또 와요!", 15, { color: "#ffd86a" }).setOrigin(0, 0.5));
+      header(-PH / 2 + 84, can ? "출석 보상 · 오늘 칸을 눌러 도장을 받으세요" : "출석 보상 · 오늘은 받았어요. 내일 또 와요!");
       const BW = 88;
-      const BH = 78;
-      const by = -PH / 2 + 148;
+      const BH = 84;
+      const by = -PH / 2 + 154;
       ATTEND_REWARDS.forEach((g, i) => {
         const day = i + 1;
         const x = (i - 3) * (BW + 10);
         const done = day <= got;
         const today = can && day === next;
+        const big = day === 7;
         const gr = scene.add.graphics();
-        gr.fillStyle(today ? 0x6a3fc2 : done ? 0x2e2048 : 0x120b1c, 0.95);
-        gr.fillRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 12);
-        gr.lineStyle(2, today ? 0xffd86a : day === 7 ? 0xff9ad5 : 0x4a3d63, today ? 1 : 0.7);
-        gr.strokeRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 12);
-        body.add(gr);
-        body.add(uiText(scene, x, by - 22, `${day}일`, 13, { color: "#e9dcff" }).setOrigin(0.5));
-        body.add(uiText(scene, x, by + 2, `${g}G`, day === 7 ? 18 : 16, { color: day === 7 ? "#ff9ad5" : "#ffd86a" }).setOrigin(0.5));
-        body.add(uiText(scene, x, by + 25, done ? "✓ 받음" : today ? "받기!" : "", 11, { light: true, color: today ? "#ffffff" : "#a89ac2" }).setOrigin(0.5));
         if (today) {
+          gr.fillStyle(0xffe27a, 0.35);
+          gr.fillRoundedRect(x - BW / 2 - 7, by - BH / 2 - 7, BW + 14, BH + 14, 18);
+        }
+        gr.fillStyle(0x24123d, 1);
+        gr.fillRoundedRect(x - BW / 2, by - BH / 2 + 3, BW, BH, 14);
+        gr.fillStyle(done ? 0xf7e6ea : today ? 0x7b4fd0 : big ? 0x5a2a86 : 0x4a3278, 1);
+        gr.fillRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 14);
+        gr.fillStyle(0xffffff, done ? 0.35 : 0.1);
+        gr.fillRoundedRect(x - BW / 2 + 5, by - BH / 2 + 4, BW - 10, 14, 7);
+        gr.lineStyle(3, today ? 0xffd34d : big ? 0xff8fd8 : done ? 0xe6c3cf : 0x2a1446, 1);
+        gr.strokeRoundedRect(x - BW / 2, by - BH / 2, BW, BH, 14);
+        body.add(gr);
+        body.add(uiText(scene, x, by - 24, `${day}일`, 14, { color: done ? "#8a5a6a" : "#f2e8ff", stroke: done ? "#fff7f9" : "#24123d", strokeThickness: 3 }).setOrigin(0.5));
+        if (done) {
+          const st = scene.add.image(x, by + 10, "dailyStamp").setDisplaySize(62, 62).setAngle(-12 + ((day * 37) % 20));
+          body.add(st);
+        } else {
+          body.add(uiText(scene, x, by + 8, `${g}G`, big ? 22 : 20, { color: big ? "#ffd0f0" : "#ffd86a", stroke: "#24123d", strokeThickness: 4 }).setOrigin(0.5));
+          if (today) body.add(uiText(scene, x, by + 31, "받기!", 12, { color: "#ffffff" }).setOrigin(0.5));
+        }
+        if (big) {
+          const gift = scene.add.image(x + 22, by - BH / 2 - 6, "dailyIconGift");
+          fitToHeight(gift, 34);
+          body.add(gift);
+          scene.tweens.add({ targets: gift, angle: { from: -8, to: 8 }, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        }
+        if (today) {
+          scene.tweens.add({ targets: gr, alpha: { from: 1, to: 0.8 }, duration: 600, yoyo: true, repeat: -1 });
           const z = scene.add.zone(GAME_W / 2 + x, GAME_H / 2 + by, BW, BH).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
           z.on("pointerup", () => {
             const n = claimAttend();
-            if (n) playSfx(scene, "sfxCoin", 0.5);
+            if (!n) return;
+            playSfx(scene, "sfxCoin", 0.5);
             render();
+            // 도장 쾅!
+            const st = scene.add.image(x, by + 10, "dailyStamp").setDisplaySize(62, 62).setScale(0.9).setAlpha(0);
+            body.add(st);
+            scene.tweens.add({ targets: st, scale: { from: 0.95, to: 0.31 }, alpha: 1, duration: 220, ease: "Back.easeIn" });
           });
           zones.push(z);
         }
       });
       // 오늘의 도전 3개
       const o = getDailyCh();
-      const my = -PH / 2 + 212;
-      body.add(uiText(scene, -PW / 2 + 32, my, "오늘의 도전 · 게임을 하면 자동으로 채워져요", 15, { color: "#ffd86a" }).setOrigin(0, 0.5));
+      const my = -PH / 2 + 232;
+      header(my, "오늘의 도전 · 게임을 하면 자동으로 채워져요");
+      const RW = 700;
       o.list.forEach((m, i) => {
         const y = my + 40 + i * 46;
         const ok = m.prog >= m.target;
         const gr = scene.add.graphics();
-        gr.fillStyle(0x120b1c, 0.9);
-        gr.fillRoundedRect(-PW / 2 + 28, y - 21, PW - 56, 42, 10);
+        gr.fillStyle(0x24123d, 1);
+        gr.fillRoundedRect(-RW / 2, y - 19, RW, 42, 21);
+        gr.fillStyle(0x45306e, 1);
+        gr.fillRoundedRect(-RW / 2, y - 21, RW, 40, 20);
+        gr.lineStyle(2.5, 0x24123d, 1);
+        gr.strokeRoundedRect(-RW / 2, y - 21, RW, 40, 20);
         body.add(gr);
-        body.add(uiText(scene, -PW / 2 + 46, y, dailyChLabel(m), 15, { color: "#ffffff" }).setOrigin(0, 0.5));
-        const bx = -120;
-        const bw = 140;
-        body.add(scene.add.rectangle(bx, y, bw, 10, 0x000000, 0.55).setOrigin(0, 0.5));
-        body.add(scene.add.rectangle(bx, y, Math.max(2, bw * (m.prog / m.target)), 10, ok ? 0x8eff9a : 0xffd86a, 1).setOrigin(0, 0.5));
-        body.add(uiText(scene, bx + bw + 10, y, `${m.prog}/${m.target}`, 13, { light: true, color: "#cbbfe3" }).setOrigin(0, 0.5));
-        const btnX = PW / 2 - 92;
+        const ik = DAILY_CH_ICON[m.id];
+        if (ik && scene.textures.exists(ik)) {
+          const ic = scene.add.image(-RW / 2 + 32, y - 1, ik);
+          fitToHeight(ic, 30);
+          if (ic.displayWidth > 34) ic.setDisplaySize(34, (34 * ic.height) / ic.width);
+          body.add(ic);
+        }
+        body.add(uiText(scene, -RW / 2 + 60, y - 1, dailyChLabel(m), 15, { color: "#ffffff" }).setOrigin(0, 0.5));
+        const bx = -80;
+        const bw = 130;
+        const bar = scene.add.graphics();
+        bar.fillStyle(0x140a22, 1);
+        bar.fillRoundedRect(bx, y - 7, bw, 12, 6);
+        bar.fillStyle(ok ? 0x8eff9a : 0xffd34d, 1);
+        bar.fillRoundedRect(bx, y - 7, Math.max(6, bw * Math.min(1, m.prog / m.target)), 12, 6);
+        body.add(bar);
+        body.add(uiText(scene, bx + bw + 12, y - 1, `${m.prog}/${m.target}`, 15, { color: "#d9ccf2" }).setOrigin(0, 0.5));
+        const btnX = RW / 2 - 60;
         const label = m.claimed ? "완료" : ok ? `받기 ${DAILY_CH_REWARD}G` : `${DAILY_CH_REWARD}G`;
         const bg2 = scene.add.graphics();
-        bg2.fillStyle(m.claimed ? 0x2a2340 : ok ? 0x8f2df2 : 0x2a2340, 1);
-        bg2.fillRoundedRect(btnX - 56, y - 15, 112, 30, 15);
+        bg2.fillStyle(m.claimed ? 0x3a2c55 : ok ? 0x9b3df5 : 0x7d63b8, 1);
+        bg2.fillRoundedRect(btnX - 54, y - 16, 108, 30, 15);
+        bg2.fillStyle(0xffffff, m.claimed ? 0.05 : 0.16);
+        bg2.fillRoundedRect(btnX - 48, y - 14, 96, 10, 5);
         body.add(bg2);
-        body.add(uiText(scene, btnX, y, label, 13, { color: ok && !m.claimed ? "#ffffff" : "#8c7fa8" }).setOrigin(0.5));
+        body.add(uiText(scene, btnX, y - 1, label, 15, { color: m.claimed ? "#8c7fa8" : "#ffffff", stroke: "#2a1446", strokeThickness: m.claimed ? 0 : 3 }).setOrigin(0.5));
         if (ok && !m.claimed) {
-          const z = scene.add.zone(GAME_W / 2 + btnX, GAME_H / 2 + y, 116, 34).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+          const z = scene.add.zone(GAME_W / 2 + btnX, GAME_H / 2 + y, 112, 34).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
           z.on("pointerup", () => {
             if (claimDailyCh(i)) playSfx(scene, "sfxCoin", 0.5);
             render();
@@ -988,12 +1066,12 @@
           zones.push(z);
           // 광고 보고 2배 (안드로이드 앱에서만)
           if (rewardedAdAvailable()) {
-            const ax = btnX - 122;
+            const ax = btnX - 116;
             const ag = scene.add.graphics();
             ag.fillStyle(0x2f9e5a, 1);
-            ag.fillRoundedRect(ax - 52, y - 15, 104, 30, 15);
+            ag.fillRoundedRect(ax - 52, y - 16, 104, 30, 15);
             body.add(ag);
-            body.add(uiText(scene, ax, y, `▶ 광고 ${DAILY_CH_REWARD * 2}G`, 12, { color: "#ffffff" }).setOrigin(0.5));
+            body.add(uiText(scene, ax, y - 1, `▶ 광고 ${DAILY_CH_REWARD * 2}G`, 13, { color: "#ffffff" }).setOrigin(0.5));
             const az = scene.add.zone(GAME_W / 2 + ax, GAME_H / 2 + y, 108, 34).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
             az.on("pointerup", () =>
               showRewardedAd(scene, "daily_x2", () => {
@@ -1005,11 +1083,12 @@
           }
         }
       });
-      body.add(uiText(scene, 0, PH / 2 - 70, "매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요", 12, { light: true, color: "#a89ac2" }).setOrigin(0.5));
+      body.add(uiText(scene, 0, PH / 2 - 52, "◆ 매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요 ◆", 12, { color: "#8a5a3a" }).setOrigin(0.5));
     };
     render();
-    const close = makePillButton(scene, GAME_W / 2, GAME_H / 2 + PH / 2 - 34, 150, 40, "닫기", { size: 17, variant: "secondary" }).setDepth(depth + 1);
-    const closeZone = scene.add.zone(GAME_W / 2, GAME_H / 2 + PH / 2 - 34, 160, 46).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+    const closeY = GAME_H / 2 + PH / 2 - 6;
+    const close = makePillButton(scene, GAME_W / 2, closeY, 170, 46, "닫기", { size: 19 }).setDepth(depth + 1);
+    const closeZone = scene.add.zone(GAME_W / 2, closeY, 180, 52).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
     root.setAlpha(0).setScale(0.96);
     scene.tweens.add({ targets: root, alpha: 1, scale: 1, duration: 220, ease: "Back.easeOut" });
     const done = () => {
@@ -2580,7 +2659,7 @@
       });
       // 엔딩 · 기록 (오프닝 보기 왼쪽)
       let recOpen = false;
-      const rb = this.add.container(GAME_W - 78 - 140, GAME_H - 26).setDepth(20);
+      const rb = this.add.container(GAME_W - 78 - 132, GAME_H - 26).setDepth(20);
       const rbg = this.add.graphics();
       rbg.fillStyle(0x1e1030, 0.55);
       rbg.fillRoundedRect(-62, -15, 124, 30, 15);
@@ -2588,7 +2667,7 @@
       rbg.strokeRoundedRect(-62, -15, 124, 30, 15);
       const nSeen = ENDINGS.filter((e) => readJsonKey(ENDINGS_KEY)[e.id]).length;
       rb.add([rbg, uiText(this, 0, 0, `★ 엔딩 ${nSeen}/${ENDINGS.length} · 기록`, 13, { color: "#ffe9a8" }).setOrigin(0.5)]);
-      const rbz = this.add.zone(GAME_W - 78 - 140, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
+      const rbz = this.add.zone(GAME_W - 78 - 132, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
       rbz.on("pointerup", () => {
         if (leaving || recOpen) return;
         recOpen = true;
@@ -2596,7 +2675,7 @@
         openRecordsPanel(this, () => this.time.delayedCall(50, () => (recOpen = false)));
       });
       // 매일 도전 · 출석 (엔딩·기록 왼쪽). 받을 보상이 있으면 빨간 점, 오늘 출석 전이면 자동으로 한 번 열림
-      const dbx = GAME_W - 78 - 140 - 136;
+      const dbx = 78; // START 버튼과 겹치지 않게 왼쪽 아래로
       const db = this.add.container(dbx, GAME_H - 26).setDepth(20);
       const dbg = this.add.graphics();
       dbg.fillStyle(0x1e1030, 0.55);
