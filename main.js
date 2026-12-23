@@ -2838,7 +2838,11 @@
     const hw = psd(1142);
     const hh = psd(91);
     if (bakedInBackground) {
+      // 제목은 배경에 그려져 있으니 뒤로가기 화살표만 얹음 (MASK 화면과 같은 위치)
+      const back = scene.add.image(psd(52), hy + hh / 2, "dCharArrow").setDisplaySize(psd(30), psd(35)).setFlipX(true).setAlpha(0.85).setDepth(21);
       const hit = scene.add.zone(psd(300), hy + hh / 2, psd(600), hh).setDepth(22).setInteractive({ useHandCursor: true });
+      hit.on("pointerover", () => back.setAlpha(1).setTint(0xffe7ff));
+      hit.on("pointerout", () => back.setAlpha(0.85).clearTint());
       hit.on("pointerdown", onBack);
       return null;
     }
