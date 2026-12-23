@@ -11611,8 +11611,8 @@
         }
       }
       const glow = this.add.image(x, y + 6, "fxWarmGlow").setDisplaySize(230, 120).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setDepth(-0.7);
-      const img = this.add.image(x, y, "ghostPeddler").setOrigin(0.5, 0.84);
-      fitToHeight(img, 128);
+      const img = this.add.image(x, y, "ghostPeddler").setOrigin(0.42, 0.96);
+      fitToHeight(img, 112);
       this.ySort?.(img);
       img.setAlpha(0);
       this.tweens.add({ targets: img, alpha: 0.96, duration: 900 });
@@ -11692,7 +11692,7 @@
       const zones = [];
       parts.push(this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.72).setScrollFactor(0).setDepth(D).setInteractive());
       const face = this.add.image(GAME_W / 2 - 200, GAME_H / 2 - 168, "ghostPeddler").setScrollFactor(0).setDepth(D + 1);
-      fitToHeight(face, 92);
+      fitToHeight(face, 80);
       parts.push(face);
       parts.push(uiText(this, GAME_W / 2 + 20, GAME_H / 2 - 186, "보따리장수 유령", 26, { color: "#ffe9a8", stroke: "#2a1446", strokeThickness: 6 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
       parts.push(uiText(this, GAME_W / 2 + 20, GAME_H / 2 - 154, "만월의 밤에만 파는 스페셜 물건 · 하나씩만 살 수 있어요", 13, { light: true, color: "#e9dcff" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 1));
