@@ -1469,6 +1469,18 @@
     { id: "day20", label: "DAY 20 · 그날의 비밀", hint: "", gold: 0, xp: 0 }
   ];
 
+  /** 메인 과제 진행도: 죽어도 초기화되지 않게 캐릭터별로 따로 보관 */
+  const MAIN_QUEST_KEY = "lastChildren_mainQuest_v1";
+  function loadMainQuestProgress(cid) {
+    const o = readJsonKey(MAIN_QUEST_KEY);
+    return o && o[cid] ? o[cid] : null;
+  }
+  function storeMainQuestProgress(cid, p) {
+    const o = readJsonKey(MAIN_QUEST_KEY) || {};
+    o[cid] = p;
+    writeJsonKey(MAIN_QUEST_KEY, o);
+  }
+
   /** 상점 판매 목록 */
   // 탭 0: 생존 용품 / 탭 1: 무기 (cur: "gem"이면 보석으로 구매)
   const SHOP_ITEMS = [
@@ -3768,18 +3780,21 @@
       {
         // 퀘스트 id로 저장 (예전 저장은 옛 순서의 번호 → id로 변환)
         const OLD_ORDER = ["tool", "shop", "buy", "region", "day20"];
-        const qid = saved?.mainQuestId || OLD_ORDER[saved?.mainQuestIdx || 0] || "tool";
+        // 새 판이면 이전 판에서 이어온 메인 과제 진행도부터
+        const kept = loadMainQuestProgress(this.characterId || "lala");
+        const mq = saved || (kept?.id ? { mainQuestId: kept.id, mqFence: kept.fence || 0, mqTrap: kept.trap || 0 } : null);
+        const qid = mq?.mainQuestId || OLD_ORDER[mq?.mainQuestIdx || 0] || "tool";
         let idx = MAIN_QUESTS.findIndex((q) => q.id === qid);
         if (idx < 0) idx = 0;
         // 예전 저장으로 이미 지나간 단계에 새로 끼워 넣은 과제는 완료로 처리
-        if (!saved?.mainQuestId && idx > 0) {
+        if (!mq?.mainQuestId && idx > 0) {
           if (MAIN_QUESTS.findIndex((q) => q.id === "fence") < idx) this._mqFenceMade = 99;
           if (MAIN_QUESTS.findIndex((q) => q.id === "trap") < idx) this._mqTrapMade = 99;
         }
         this.mainQuestIdx = idx;
-        if (saved?.mainQuestId) {
-          this._mqFenceMade = saved.mqFence || 0;
-          this._mqTrapMade = saved.mqTrap || 0;
+        if (mq?.mainQuestId) {
+          this._mqFenceMade = mq.mqFence || 0;
+          this._mqTrapMade = mq.mqTrap || 0;
         }
       }
       this.explored = null;
@@ -6717,7 +6732,20 @@
         }
       }
       const cur = MAIN_QUESTS[this.mainQuestIdx]?.id;
+      if (changed) this.keepMainQuestProgress();
       if (changed || force || cur === "region" || cur === "day20") this.updateMainQuestHud();
+    }
+
+    /** 메인 과제 진행도를 판 저장과 따로 보관 (더 앞선 진행만 덮어씀) */
+    keepMainQuestProgress() {
+      const cid = this.characterId || "lala";
+      const idx = this.mainQuestIdx || 0;
+      const prev = loadMainQuestProgress(cid);
+      const prevIdx = prev ? MAIN_QUESTS.findIndex((q) => q.id === prev.id) : -1;
+      if (prevIdx > idx) return;
+      const fence = Math.max(this._mqFenceMade || 0, prevIdx === idx ? prev.fence || 0 : 0);
+      const trap = Math.max(this._mqTrapMade || 0, prevIdx === idx ? prev.trap || 0 : 0);
+      storeMainQuestProgress(cid, { id: MAIN_QUESTS[idx]?.id || "tool", fence, trap });
     }
 
     hasItemAnywhere(id) {
@@ -8356,6 +8384,7 @@
       this.isGameOver = true;
       this.isPaused = false;
       this.physics.world.isPaused = true;
+      this.keepMainQuestProgress();
       clearRunSave(this.characterId);
       recordBestKillsAny(this.runKills || 0);
       if (this.player && this.player.body) {
