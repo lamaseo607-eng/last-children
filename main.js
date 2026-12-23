@@ -1775,29 +1775,35 @@
   const RUN_SAVE_KEY = "lastChildren_runSave";
   const RUN_SAVE_VERSION = 1;
 
-  /** 캐릭터별로 따로 저장: lastChildren_runSave_lala / lastChildren_runSave_hyunsu */
-  function runSaveKey(cid) {
-    return RUN_SAVE_KEY + "_" + (cid || "lala");
+  /** 캐릭터·마스크별로 따로 저장: lastChildren_runSave_lala_m1 … (마스크마다 한 판씩) */
+  const RUN_SAVE_MASKS = [1, 2, 3, 4];
+  function runSaveKey(cid, lv) {
+    return RUN_SAVE_KEY + "_" + (cid || "lala") + "_m" + (lv || 1);
   }
 
-  // 예전(공용 1칸) 저장 데이터를 해당 캐릭터 칸으로 옮김
+  // 예전 저장(공용 1칸 / 캐릭터별 1칸)을 해당 캐릭터·마스크 칸으로 옮김
   function migrateLegacyRunSave() {
     try {
-      const raw = localStorage.getItem(RUN_SAVE_KEY);
-      if (!raw) return;
-      const o = JSON.parse(raw);
-      const cid = (o && o.characterId) || "lala";
-      if (!localStorage.getItem(runSaveKey(cid))) localStorage.setItem(runSaveKey(cid), raw);
-      localStorage.removeItem(RUN_SAVE_KEY);
+      const move = (oldKey) => {
+        const raw = localStorage.getItem(oldKey);
+        if (!raw) return;
+        const o = JSON.parse(raw);
+        const cid = (o && o.characterId) || "lala";
+        const k = runSaveKey(cid, (o && o.maskLevel) || 1);
+        if (!localStorage.getItem(k)) localStorage.setItem(k, raw);
+        localStorage.removeItem(oldKey);
+      };
+      move(RUN_SAVE_KEY);
+      move(RUN_SAVE_KEY + "_lala");
+      move(RUN_SAVE_KEY + "_hyunsu");
     } catch {
       /* ignore */
     }
   }
 
-  function loadRunSave(cid) {
-    migrateLegacyRunSave();
+  function readRunSaveSlot(cid, lv) {
     try {
-      const raw = localStorage.getItem(runSaveKey(cid));
+      const raw = localStorage.getItem(runSaveKey(cid, lv));
       if (!raw) return null;
       const o = JSON.parse(raw);
       if (!o || o.v !== RUN_SAVE_VERSION || typeof o.maskLevel !== "number") return null;
@@ -1808,13 +1814,27 @@
     }
   }
 
-  function hasRunSave(cid) {
-    return loadRunSave(cid) != null;
+  /** lv를 주면 그 마스크 판, 안 주면 그 캐릭터의 가장 최근 판 */
+  function loadRunSave(cid, lv) {
+    migrateLegacyRunSave();
+    if (lv) return readRunSaveSlot(cid, lv);
+    let best = null;
+    RUN_SAVE_MASKS.forEach((m) => {
+      const o = readRunSaveSlot(cid, m);
+      if (o && (!best || (o.savedAt || 0) > (best.savedAt || 0))) best = o;
+    });
+    return best;
   }
 
-  function clearRunSave(cid) {
+  function hasRunSave(cid, lv) {
+    return loadRunSave(cid, lv) != null;
+  }
+
+  /** 그 마스크 판만 지움 (lv 없으면 아무것도 안 지움) */
+  function clearRunSave(cid, lv) {
+    if (!lv) return;
     try {
-      localStorage.removeItem(runSaveKey(cid));
+      localStorage.removeItem(runSaveKey(cid, lv));
     } catch {
       /* ignore */
     }
@@ -1822,7 +1842,7 @@
 
   function persistRunSave(payload) {
     try {
-      localStorage.setItem(runSaveKey(payload.characterId), JSON.stringify({ v: RUN_SAVE_VERSION, ...payload, savedAt: Date.now() }));
+      localStorage.setItem(runSaveKey(payload.characterId, payload.maskLevel), JSON.stringify({ v: RUN_SAVE_VERSION, ...payload, savedAt: Date.now() }));
     } catch {
       /* ignore */
     }
@@ -3267,9 +3287,21 @@
             return;
           }
           playSfx(this, "sfxStartBtn");
-          clearRunSave(this.characterId);
-          this.scene.start("Play", { maskLevel: lv, characterId: this.characterId });
+          const slot = loadRunSave(this.characterId, lv);
+          if (slot) this.openMaskSaveChoice(lv, slot);
+          else this.scene.start("Play", { maskLevel: lv, characterId: this.characterId });
         });
+        // 이 마스크로 하던 판이 있으면 카드에 표시
+        const slot = !locked && loadRunSave(this.characterId, lv);
+        if (slot) {
+          const dayN = Math.floor((slot.elapsed || 0) / CYCLE_TOTAL_SECONDS) + 1;
+          const tg = this.add.graphics();
+          tg.fillStyle(0x8f2df2, 1);
+          tg.fillRoundedRect(-58, -cardH / 2 - 14, 116, 26, 13);
+          tg.lineStyle(2, 0xffffff, 0.9);
+          tg.strokeRoundedRect(-58, -cardH / 2 - 14, 116, 26, 13);
+          card.add([tg, uiText(this, 0, -cardH / 2 - 1, `저장됨 · DAY ${dayN}`, 13, { color: "#ffffff" }).setOrigin(0.5)]);
+        }
       });
 
       // 이어하기: 타이틀 START 버튼과 같은 보라색 알약 버튼
@@ -3304,10 +3336,47 @@
         hit.on("pointerout", () => drawBtn(false));
         hit.on("pointerdown", () => {
           playSfx(this, "sfxStartBtn");
-          this.scene.start("Play", { fromSave: true, characterId: runSave.characterId || this.characterId });
+          this.scene.start("Play", { fromSave: true, characterId: runSave.characterId || this.characterId, maskLevel: runSave.maskLevel });
         });
       }
       this.createUpgradeButton();
+    }
+
+    /** 저장된 판이 있는 마스크를 고르면: 이어하기 / 새로 시작(그 마스크 저장만 삭제) */
+    openMaskSaveChoice(lv, slot) {
+      const D = 500;
+      const parts = [];
+      const dayN = Math.floor((slot.elapsed || 0) / CYCLE_TOTAL_SECONDS) + 1;
+      const close = () => parts.forEach((o) => o.destroy());
+      parts.push(this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.7).setDepth(D).setInteractive());
+      parts.push(drawUiPanel(this, 460, 250).setPosition(GAME_W / 2, GAME_H / 2).setDepth(D + 1));
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 82, `LV ${lv} 마스크로 하던 판이 있어요`, 22, { color: "#ffe9a8" }).setOrigin(0.5).setDepth(D + 2));
+      parts.push(uiText(this, GAME_W / 2, GAME_H / 2 - 48, `DAY ${dayN} · ${formatElapsedShort(slot.elapsed)} 진행`, 15, { light: true, color: "#e9dcff" }).setOrigin(0.5).setDepth(D + 2));
+      const mk = (x, y, w, label, variant, fn) => {
+        const b = makePillButton(this, x, y, w, 46, label, { size: 18, variant, onClick: fn }).setDepth(D + 2);
+        parts.push(b);
+      };
+      mk(GAME_W / 2, GAME_H / 2 + 6, 300, "이어하기", "primary", () => {
+        this.scene.start("Play", { fromSave: true, characterId: this.characterId, maskLevel: lv });
+      });
+      mk(GAME_W / 2 - 78, GAME_H / 2 + 68, 148, "새로 시작", "secondary", () => {
+        close();
+        // 한 번 더 확인
+        const p2 = [];
+        p2.push(this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.6).setDepth(D + 10).setInteractive());
+        p2.push(drawUiPanel(this, 420, 200).setPosition(GAME_W / 2, GAME_H / 2).setDepth(D + 11));
+        p2.push(uiText(this, GAME_W / 2, GAME_H / 2 - 50, `LV ${lv} 저장(DAY ${dayN})을 지우고\n처음부터 시작할까요?`, 18, { align: "center", lineSpacing: 6, color: "#ffd0da" }).setOrigin(0.5).setDepth(D + 12));
+        const b1 = makePillButton(this, GAME_W / 2 - 90, GAME_H / 2 + 46, 160, 44, "지우고 시작", {
+          size: 17,
+          onClick: () => {
+            clearRunSave(this.characterId, lv);
+            this.scene.start("Play", { maskLevel: lv, characterId: this.characterId });
+          }
+        }).setDepth(D + 12);
+        const b2 = makePillButton(this, GAME_W / 2 + 90, GAME_H / 2 + 46, 160, 44, "취소", { size: 17, variant: "secondary", onClick: () => p2.forEach((o) => o.destroy()) }).setDepth(D + 12);
+        p2.push(b1, b2);
+      });
+      mk(GAME_W / 2 + 78, GAME_H / 2 + 68, 148, "취소", "secondary", close);
     }
 
     createUpgradeButton() {
@@ -3422,7 +3491,7 @@
     preload() {
       // 이번 판 캐릭터·마스크의 동작 시트만 받음 (처음 한 번만 받고 이후엔 캐시)
       const data = this.sys.settings.data || {};
-      const saved = data.fromSave ? loadRunSave(data.characterId || getLastCharacter()) : null;
+      const saved = data.fromSave ? loadRunSave(data.characterId || getLastCharacter(), data.maskLevel) : null;
       const cid = saved?.characterId || data.characterId || getLastCharacter() || "lala";
       const lv = saved ? saved.maskLevel : data.maskLevel || 1;
       // 일반 몬스터(배타벌레·달라피쉬) 방향 6장 시트
@@ -3466,7 +3535,7 @@
         isNoteOpen: false, nearNote: null, noteOverlay: null, noteSprites: null, quitMainBtn: null, quitHitGeom: null, _quitting: false, _mqShopFound: false, _mqBoughtWeapon: false, _mqFenceMade: 0, _mqTrapMade: 0, _mqToolMade: false, mainQuestIdx: 0, _mqCheckAt: 0, guideArrow: null, guideLabel: null, _guideTarget: null, mm: null, mmParts: null, explored: null, lvBadge: null, _bossWarnDay: 0, lalaAnimOn: false, _animOverride: null, lalaDir: "front", lalaAttackDir: null, _lalaKey: null, viewResetBtn: null, viewResetGeom: null, viewResetText: null, _pinch: null
       });
       saveGameSettings(loadGameSettings());
-      const saved = data?.fromSave ? loadRunSave(data?.characterId || getLastCharacter()) : null;
+      const saved = data?.fromSave ? loadRunSave(data?.characterId || getLastCharacter(), data?.maskLevel) : null;
       if (data?.fromSave && !saved) {
         this.scene.start("MaskSelect", { characterId: data?.characterId });
         return;
@@ -7811,7 +7880,7 @@
       if (this.isNoteOpen) this.closeNote();
       if (this.bagOpen) this.toggleBag(false);
       this.player.body.setVelocity(0, 0);
-      clearRunSave(this.characterId);
+      clearRunSave(this.characterId, this.maskLevel);
       // 무결점 엔딩은 외계인을 따돌리고 달려서 도망침, 나머지는 납치
       this.runaway = (this.runStuns || 0) === 0;
       if (this.runaway) this.playUfoRunaway(() => this.showAbductionEnding());
@@ -8354,7 +8423,7 @@
       const again = makePillButton(this, GAME_W / 2 - 130, btnY, 230, 46, "↻ 다시 도전", {
         size: 19,
         onClick: () => {
-          clearRunSave(this.characterId);
+          clearRunSave(this.characterId, this.maskLevel);
           this.scene.restart({ maskLevel: this.maskLevel, characterId: this.characterId });
         }
       });
@@ -8362,7 +8431,7 @@
         size: 19,
         variant: "secondary",
         onClick: () => {
-          clearRunSave(this.characterId);
+          clearRunSave(this.characterId, this.maskLevel);
           this.scene.start("MaskSelect", { characterId: this.characterId });
         }
       });
@@ -8385,7 +8454,7 @@
       this.isPaused = false;
       this.physics.world.isPaused = true;
       this.keepMainQuestProgress();
-      clearRunSave(this.characterId);
+      clearRunSave(this.characterId, this.maskLevel);
       recordBestKillsAny(this.runKills || 0);
       if (this.player && this.player.body) {
         this.player.body.setVelocity(0, 0);
