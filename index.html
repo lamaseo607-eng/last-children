@@ -11,6 +11,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Last Children" />
     <link rel="apple-touch-icon" href="./asset/ui/icons/app/icon-180.png" />
+    <link rel="icon" type="image/png" href="./asset/ui/icons/app/icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>Last Children</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -54,7 +55,19 @@
         alert("직접 더블클릭 실행은 이미지 로딩이 깨질 수 있어요. run_game.bat으로 실행해주세요.");
       }
     </script>
-    <script src="./main.js?v=150"></script>
+    <script src="./main.js?v=151"></script>
+    <script>
+      // 설치형 웹앱(PWA)용 서비스 워커 — 일반 https 웹에서만 (토스·파일 실행·미리보기 액자에선 건너뜀)
+      (function () {
+        try {
+          if (!("serviceWorker" in navigator) || location.protocol !== "https:" || window.__appsInTossConstants) return;
+          if (window.self !== window.top) return;
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("./sw.js").catch(function () {});
+          });
+        } catch (e) {}
+      })();
+    </script>
   </body>
 </html>
 

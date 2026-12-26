@@ -1,14 +1,28 @@
 {
+  "id": "/last-children/",
   "name": "Last Children",
   "short_name": "Last Children",
+  "description": "폐허가 된 세상에 남겨진 두 아이, 라라와 현수가 되어 20일 동안 살아남는 생존 게임이에요. 낮에는 재료를 모아 울타리와 등불을 만들고, 밤마다 몰려오는 몬스터를 막아 내요.",
+  "lang": "ko",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "landscape",
   "background_color": "#09070f",
   "theme_color": "#140b1f",
+  "categories": ["games", "entertainment"],
   "icons": [
-    { "src": "asset/ui/icons/app/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "asset/ui/icons/app/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "asset/ui/icons/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "asset/ui/icons/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "asset/ui/icons/app/icon-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
+    { "src": "asset/ui/icons/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "asset/ui/store/shot_0_title.jpg", "sizes": "1920x1080", "type": "image/jpeg", "form_factor": "wide", "label": "타이틀 화면" },
+    { "src": "asset/ui/store/shot_1_day.jpg", "sizes": "1920x1080", "type": "image/jpeg", "form_factor": "wide", "label": "낮에는 재료를 모아요" },
+    { "src": "asset/ui/store/shot_2_night.jpg", "sizes": "1920x1080", "type": "image/jpeg", "form_factor": "wide", "label": "밤에는 등불과 울타리로 버텨요" },
+    { "src": "asset/ui/store/shot_3_cards.jpg", "sizes": "1920x1080", "type": "image/jpeg", "form_factor": "wide", "label": "강화 카드로 강해져요" }
   ]
 }

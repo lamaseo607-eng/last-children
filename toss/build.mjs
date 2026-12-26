@@ -5,7 +5,7 @@ import path from "node:path";
 
 const GAME = process.env.LC_GAME_DIR || path.resolve("../game");
 const DIST = path.resolve("dist");
-const SKIP = new Set(["test_play.html", "README.md", "run_game.bat"]);
+const SKIP = new Set(["test_play.html", "README.md", "run_game.bat", "sw.js"]);
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
@@ -21,6 +21,8 @@ const version = m[1];
 // 일반 웹용 스크립트(전체화면 요청, 파일 직접 실행 경고)는 토스에선 필요 없음
 html = html.replace(/<script>\s*\/\/ 첫 터치 때 전체화면[\s\S]*?<\/script>\s*/, "");
 html = html.replace(/<script>\s*if \(location\.protocol === "file:"\)[\s\S]*?<\/script>\s*/, "");
+html = html.replace(/<script>\s*\/\/ 설치형 웹앱\(PWA\)용 서비스 워커[\s\S]*?<\/script>\s*/, "");
+fs.rmSync(path.join(DIST, "asset/ui/store"), { recursive: true, force: true });
 html = html.replace(m[0], `<script src="./toss-bridge.js?v=${version}"></script>`);
 html = html.replace('<link rel="manifest" href="./manifest.webmanifest" />', "");
 fs.writeFileSync(path.join(DIST, "index.html"), html);
