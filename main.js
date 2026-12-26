@@ -857,7 +857,7 @@
    */
   function rewardedAdAvailable() {
     try {
-      if (window.LCAds && typeof window.LCAds.show === "function") return true;
+      if (window.LCAds && typeof window.LCAds.show === "function") return window.LCAds.available ? !!window.LCAds.available() : true;
       return /[?&]adtest=1/.test(location.search);
     } catch {
       return false;
@@ -865,9 +865,26 @@
   }
   function showRewardedAd(scene, placement, onReward) {
     if (window.LCAds && typeof window.LCAds.show === "function") {
+      // 광고가 재생되는 동안 배경음 멈춤 (토스 검수 항목)
+      try {
+        scene.sound.pauseAll();
+      } catch {
+        /* ignore */
+      }
+      const resume = () => {
+        try {
+          scene.sound.resumeAll();
+        } catch {
+          /* ignore */
+        }
+      };
       Promise.resolve(window.LCAds.show(placement))
-        .then((ok) => ok && onReward())
-        .catch(() => {});
+        .then((ok) => {
+          resume();
+          if (ok) onReward();
+          else scene.flashInfo?.("광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+        })
+        .catch(resume);
       return;
     }
     const D = 400;
@@ -1535,11 +1552,34 @@
     }
   }
   /** 결제 성공 시 onDone(true). 실제 결제는 LCPay(Google Play 결제)가 처리, ?paytest=1 은 테스트 화면 */
+  /** 상품 지급: 결제 직후(또는 미지급 주문 복구 때) 호출. 부활권을 보유 수에 더함 */
+  function grantProduct(productId) {
+    const pr = REVIVE_PRODUCTS.find((p) => p.id === productId);
+    if (!pr) return false;
+    setReviveTickets(getReviveTickets() + pr.count);
+    return true;
+  }
+  window.LCGrantProduct = grantProduct;
+
   function buyProduct(scene, product, onDone) {
     if (window.LCPay && typeof window.LCPay.buy === "function") {
-      Promise.resolve(window.LCPay.buy(product.id))
-        .then((ok) => onDone(!!ok))
-        .catch(() => onDone(false));
+      // 결제 중 배경음 멈춤 (토스 검수 항목)
+      try {
+        scene.sound.pauseAll();
+      } catch {
+        /* ignore */
+      }
+      const done = (ok) => {
+        try {
+          scene.sound.resumeAll();
+        } catch {
+          /* ignore */
+        }
+        onDone(!!ok);
+      };
+      Promise.resolve(window.LCPay.buy(product.id, () => grantProduct(product.id)))
+        .then(done)
+        .catch(() => done(false));
       return;
     }
     const D = 2600;
@@ -1549,6 +1589,7 @@
     setTimeout(() => {
       bg.destroy();
       t.destroy();
+      grantProduct(product.id);
       onDone(true);
     }, 1500);
   }
@@ -7887,6 +7928,7 @@
       clearRunSave(this.characterId, this.maskLevel);
       // 무결점 엔딩은 외계인을 따돌리고 달려서 도망침, 나머지는 납치
       this.runaway = (this.runStuns || 0) === 0;
+      this.submitLeaderboard(FINAL_BOSS_DAY + 1);
       if (this.runaway) this.playUfoRunaway(() => this.showAbductionEnding());
       else this.playUfoAbduction(() => this.showAbductionEnding());
     }
@@ -8455,6 +8497,7 @@
     triggerGameOver() {
       if (this.isGameOver) return;
       this.isGameOver = true;
+      this.submitLeaderboard();
       this.isPaused = false;
       this.physics.world.isPaused = true;
       this.keepMainQuestProgress();
@@ -14004,7 +14047,8 @@
             buyProduct(this, pr, (ok) => {
               busy = false;
               if (!ok) return this.flashInfo("결제가 취소됐어요.");
-              setReviveTickets(getReviveTickets() + pr.count - 1);
+              // 지급은 grantProduct가 이미 함 → 1장 바로 사용
+              setReviveTickets(getReviveTickets() - 1);
               this.flashInfo(`부활권 ${pr.count}장 구매! 1장을 바로 사용했어요.`);
               doRevive();
             });
@@ -14026,6 +14070,16 @@
           if (left <= 0) giveUp();
         }
       });
+    }
+
+    /** 토스 게임센터 리더보드에 이번 판 도달 DAY 제출 (토스에서만) */
+    submitLeaderboard(dayOverride) {
+      try {
+        const day = dayOverride || Math.floor((this.elapsed || 0) / CYCLE_TOTAL_SECONDS) + 1;
+        window.LCToss?.submitScore?.(day);
+      } catch {
+        /* ignore */
+      }
     }
 
     revivePlayer() {
@@ -14094,6 +14148,54 @@
     scene: [BootScene, StartScene, CharacterSelectScene, MaskSelectScene, PlayScene]
   });
 
+  window.LCBack = () => {
+    const scenes = lcGame.scene.getScenes(true);
+    const top = scenes[scenes.length - 1];
+    if (!top) return;
+    const kb = top.input?.keyboard;
+    if (top.scene.key === "Play" && (top.reviveOpen || top.cardPickOpen)) return;
+    if (kb && kb.listenerCount("keydown-ESC") > 0) {
+      kb.emit("keydown-ESC", { key: "Escape" });
+      return;
+    }
+    if (top.scene.key === "Play") {
+      if (top.isGameOver || top.tutorialBlocksPlay) return;
+      if (top.isNoteOpen) top.closeNote();
+      else if (top.isShopOpen) top.closeShop();
+      else if (top.bagOpen) top.toggleBag(false);
+      else top.togglePause();
+      return;
+    }
+    if (false) {
+      kb.emit("keydown-ESC", { key: "Escape" });
+      return;
+    }
+    if (top.scene.key === "Start") showExitConfirm(top);
+  };
+  function showExitConfirm(scene) {
+    if (scene._exitOpen) return;
+    scene._exitOpen = true;
+    const D = 900;
+    const parts = [];
+    const close = () => {
+      parts.forEach((o) => o.destroy());
+      scene._exitOpen = false;
+    };
+    parts.push(scene.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W + 40, GAME_H + 40, 0x07040d, 0.7).setDepth(D).setInteractive());
+    parts.push(drawUiPanel(scene, 400, 200).setPosition(GAME_W / 2, GAME_H / 2).setDepth(D + 1));
+    parts.push(uiText(scene, GAME_W / 2, GAME_H / 2 - 44, "게임을 종료할까요?", 22, { color: "#ffe9a8" }).setOrigin(0.5).setDepth(D + 2));
+    parts.push(
+      makePillButton(scene, GAME_W / 2 - 86, GAME_H / 2 + 40, 150, 44, "종료", {
+        size: 17,
+        onClick: () => {
+          close();
+          if (window.LCToss && window.LCToss.close) window.LCToss.close();
+        }
+      }).setDepth(D + 2)
+    );
+    parts.push(makePillButton(scene, GAME_W / 2 + 86, GAME_H / 2 + 40, 150, 44, "취소", { size: 17, variant: "secondary", onClick: close }).setDepth(D + 2));
+  }
+
   // 아이폰 등: 화면 회전·주소창 변화·액자(iframe) 크기 변화 때 게임 영역을 실제 보이는 크기로 다시 맞춤
   // (100vh가 회전 전 크기로 남아 게임이 작게 보이던 문제)
   (function keepGameFilled() {
@@ -14103,13 +14205,16 @@
     let lastH = 0;
     const fit = (force) => {
       const vv = window.visualViewport;
-      const w = Math.round(vv ? vv.width : window.innerWidth);
-      const h = Math.round(vv ? vv.height : window.innerHeight);
+      const sa = window.LCSafeArea || { top: 0, left: 0, right: 0, bottom: 0 };
+      const w = Math.round((vv ? vv.width : window.innerWidth) - sa.left - sa.right);
+      const h = Math.round((vv ? vv.height : window.innerHeight) - sa.top - sa.bottom);
       if (!w || !h || (!force && w === lastW && h === lastH)) return;
       lastW = w;
       lastH = h;
       el.style.width = w + "px";
       el.style.height = h + "px";
+      el.style.marginLeft = sa.left + "px";
+      el.style.marginTop = sa.top + "px";
       try {
         lcGame.scale.refresh();
       } catch (e) {
@@ -14123,6 +14228,7 @@
       setTimeout(() => fit(true), 1200);
     };
     window.addEventListener("resize", soon);
+    window.addEventListener("lc-safearea", soon);
     window.addEventListener("orientationchange", soon);
     window.visualViewport?.addEventListener("resize", soon);
     document.addEventListener("visibilitychange", () => !document.hidden && soon());

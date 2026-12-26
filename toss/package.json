@@ -1,0 +1,20 @@
+{
+  "name": "last-children-toss",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node build.mjs && ait build",
+    "bundle": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@apps-in-toss/web-framework": "^3.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module"
+}
