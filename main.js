@@ -923,6 +923,30 @@
     setGold(getGold() + g);
     return g;
   }
+  /** 메뉴 화면용 짧은 알림 (위쪽 가운데에 잠깐) */
+  function showMiniToast(scene, msg) {
+    const t = uiText(scene, GAME_W / 2, 74, msg, 17, { color: "#ffffff", stroke: "#24123d", strokeThickness: 5 }).setOrigin(0.5).setDepth(9999);
+    const w = t.width + 36;
+    const bg = scene.add.graphics().setDepth(9998);
+    bg.fillStyle(0x2a1446, 0.92);
+    bg.fillRoundedRect(GAME_W / 2 - w / 2, 74 - 20, w, 40, 20);
+    bg.lineStyle(2, 0xffd86a, 0.9);
+    bg.strokeRoundedRect(GAME_W / 2 - w / 2, 74 - 20, w, 40, 20);
+    scene.tweens.add({ targets: [t, bg], alpha: 0, delay: 2200, duration: 500, onComplete: () => (t.destroy(), bg.destroy()) });
+  }
+  /** 처음 온 사람 환영 선물 (친구 초대로 들어온 친구도 받아요). 기기당 1번 */
+  const WELCOME_KEY = "lastChildren_welcomeGift_v1";
+  const WELCOME_GOLD = 50;
+  function claimWelcomeGift() {
+    try {
+      if (localStorage.getItem(WELCOME_KEY) === "1") return 0;
+      localStorage.setItem(WELCOME_KEY, "1");
+      setGold(getGold() + WELCOME_GOLD);
+      return WELCOME_GOLD;
+    } catch {
+      return 0;
+    }
+  }
   /** 출석 미리보기 문구: 오늘 받을 것 / 내일 받을 것 (7일째는 큰 보상 강조) */
   function attendPreviewText() {
     if (attendCanClaim()) {
@@ -1152,7 +1176,45 @@
           }
         }
       });
-      body.add(uiText(scene, 0, PH / 2 - 52, "◆ 매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요 ◆", 12, { color: "#8a5a3a" }).setOrigin(0.5));
+      let canInvite = false;
+      try {
+        canInvite = !!(window.LCToss && window.LCToss.inviteAvailable && window.LCToss.inviteAvailable());
+      } catch {
+        canInvite = false;
+      }
+      if (canInvite) {
+        // 토스 공유 리워드: 친구에게 보낼 때마다 골드
+        const iy = PH / 2 - 54;
+        const ig = scene.add.graphics();
+        ig.fillStyle(0x24123d, 1);
+        ig.fillRoundedRect(-150, iy - 16, 300, 36, 18);
+        ig.fillStyle(0x3d7bff, 1);
+        ig.fillRoundedRect(-150, iy - 18, 300, 36, 18);
+        ig.fillStyle(0xffffff, 0.16);
+        ig.fillRoundedRect(-142, iy - 15, 284, 11, 6);
+        body.add(ig);
+        body.add(uiText(scene, 0, iy, "👥 친구 초대하고 골드 받기", 15, { color: "#ffffff", stroke: "#12224a", strokeThickness: 3 }).setOrigin(0.5));
+        const iz = scene.add.zone(GAME_W / 2, GAME_H / 2 + iy, 300, 38).setInteractive({ useHandCursor: true }).setDepth(depth + 2);
+        iz.on("pointerup", () => {
+          let total = 0;
+          window.LCToss.invite(
+            (amount) => {
+              if (amount > 0) {
+                total += amount;
+                setGold(getGold() + amount);
+              }
+            },
+            (sent) => {
+              if (total > 0) playSfx(scene, "sfxCoin", 0.6);
+              render();
+              if (sent > 0) showMiniToast(scene, total > 0 ? `친구 ${sent}명에게 보냈어요! +${total}G` : `친구 ${sent}명에게 보냈어요!`);
+            }
+          );
+        });
+        zones.push(iz);
+      } else {
+        body.add(uiText(scene, 0, PH / 2 - 52, "◆ 매일 자정에 새 도전이 열려요 · 골드는 캐릭터 화면의 영구 강화에 써요 ◆", 12, { color: "#8a5a3a" }).setOrigin(0.5));
+      }
     };
     render();
     const closeY = GAME_H / 2 + PH / 2 - 6;
@@ -2946,7 +3008,9 @@
         });
       };
       dbz.on("pointerup", openDaily);
-      if (attendCanClaim()) this.time.delayedCall(700, openDaily);
+      const welcome = claimWelcomeGift();
+      if (welcome) this.time.delayedCall(400, () => showMiniToast(this, `🎁 환영해요! 첫 방문 선물 +${welcome}G`));
+      if (attendCanClaim()) this.time.delayedCall(welcome ? 2600 : 700, openDaily);
       const keyBegin = () => {
         if (recOpen) return;
         begin();

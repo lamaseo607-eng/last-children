@@ -5,7 +5,7 @@
  * - Safe Area, 가로 화면, 뒤로가기, 리더보드, 사용자 식별키
  * 토스 앱 밖(일반 브라우저)에서는 아무것도 안 하고 게임만 띄움.
  */
-import { Ads, IAP, Storage, SafeArea, Screen, Game, User, Share, graniteEvent, closeView, getOperationalEnvironment } from "@apps-in-toss/web-framework";
+import { Ads, IAP, Storage, SafeArea, Screen, Game, User, Share, contactsViral, graniteEvent, closeView, getOperationalEnvironment } from "@apps-in-toss/web-framework";
 import { TOSS_CONFIG } from "./toss-config.js";
 
 const IN_TOSS = typeof window !== "undefined" && !!window.__appsInTossConstants && !!window.ReactNativeWebView;
@@ -301,6 +301,33 @@ function setupMisc() {
     openLeaderboard: () => supported(Game.openLeaderboard) && Game.openLeaderboard().catch(() => {}),
     close: () => {
       flushStore().finally(() => closeView().catch(() => {}));
+    },
+    /** 친구 초대(공유 리워드): 콘솔 '공유 리워드'의 moduleId가 있을 때만 켜져요 */
+    inviteAvailable: () => IN_TOSS && !!TOSS_CONFIG.inviteModuleId && typeof contactsViral === "function",
+    /** onReward(수량, 단위)는 친구에게 보낼 때마다 불려요. onDone(보낸 친구 수)는 창이 닫힐 때 */
+    invite: (onReward, onDone) => {
+      if (!window.LCToss.inviteAvailable()) return false;
+      let cleanup = null;
+      const end = (n) => {
+        safe(() => cleanup && cleanup());
+        cleanup = null;
+        safe(() => onDone && onDone(n || 0));
+        flushStore();
+      };
+      cleanup = safe(() =>
+        contactsViral({
+          options: { moduleId: TOSS_CONFIG.inviteModuleId.trim() },
+          onEvent: (e) => {
+            if (e.type === "sendViral") safe(() => onReward && onReward(Number(e.data?.rewardAmount) || 0, e.data?.rewardUnit || ""));
+            else if (e.type === "close") end(e.data?.sentRewardsCount);
+          },
+          onError: (err) => {
+            log("invite error", err && (err.code || err.message));
+            end(0);
+          }
+        })
+      );
+      return !!cleanup;
     },
     /** 결과 공유: 토스 공유 시트 + 이 게임으로 바로 들어오는 토스 링크 */
     share: async (text) => {
