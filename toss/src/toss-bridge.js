@@ -195,9 +195,27 @@ function skuToProduct(sku) {
   const m = TOSS_CONFIG.skus;
   return Object.keys(m).find((pid) => m[pid] === sku) || null;
 }
+function loadIapPrices() {
+  // 콘솔에 등록한 실제 판매가(할인 포함)를 게임 버튼에 보여주려고 읽어와요
+  if (!supported(IAP.getProductItemList)) return;
+  safe(async () => {
+    try {
+      const r = await IAP.getProductItemList();
+      const prices = {};
+      for (const it of (r && r.products) || []) {
+        const pid = skuToProduct(it.sku);
+        if (pid && it.displayAmount) prices[pid] = it.displayAmount;
+      }
+      if (window.LCPay) window.LCPay.prices = prices;
+    } catch (e) {
+      log("iap price list error", e && (e.code || e.message));
+    }
+  });
+}
 function setupIap() {
   if (!supported(IAP.createOneTimePurchaseOrder)) return;
   window.LCPay = {
+    prices: {},
     buy: (productId, grant) =>
       new Promise((resolve) => {
         const sku = TOSS_CONFIG.skus[productId];
@@ -312,6 +330,7 @@ function startGame() {
   await Promise.race([hydrateStore(), new Promise((r) => setTimeout(r, 2000))]);
   setupAds();
   setupIap();
+  loadIapPrices();
   setupMisc();
   setupUser();
   startGame();

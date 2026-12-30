@@ -5,10 +5,10 @@
  * - skus: 콘솔 > 인앱 결제에 등록한 상품 ID (게임 안 상품 → 콘솔 SKU)
  */
 export const TOSS_CONFIG = {
-  version: "150",
+  version: "154",
   rewardedAdGroupId: "",
   skus: {
-    revive_1: "revive_1",
-    revive_3: "revive_3"
+    revive_1: "ait.0000129409.b3a9cac3.66f43e4113.8628082150",
+    revive_3: "ait.0000129409.447bd8a5.665c37d173.8628211401"
   }
 };
