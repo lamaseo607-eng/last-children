@@ -5,7 +5,7 @@
  * - Safe Area, 가로 화면, 뒤로가기, 리더보드, 사용자 식별키
  * 토스 앱 밖(일반 브라우저)에서는 아무것도 안 하고 게임만 띄움.
  */
-import { Ads, IAP, Storage, SafeArea, Screen, Game, User, graniteEvent, closeView, getOperationalEnvironment } from "@apps-in-toss/web-framework";
+import { Ads, IAP, Storage, SafeArea, Screen, Game, User, Share, graniteEvent, closeView, getOperationalEnvironment } from "@apps-in-toss/web-framework";
 import { TOSS_CONFIG } from "./toss-config.js";
 
 const IN_TOSS = typeof window !== "undefined" && !!window.__appsInTossConstants && !!window.ReactNativeWebView;
@@ -301,6 +301,23 @@ function setupMisc() {
     openLeaderboard: () => supported(Game.openLeaderboard) && Game.openLeaderboard().catch(() => {}),
     close: () => {
       flushStore().finally(() => closeView().catch(() => {}));
+    },
+    /** 결과 공유: 토스 공유 시트 + 이 게임으로 바로 들어오는 토스 링크 */
+    share: async (text) => {
+      if (!Share || !supported(Share.sendMessage)) return false;
+      let link = "";
+      try {
+        if (supported(Share.createLink)) link = await Share.createLink({ path: "intoss://last-children" });
+      } catch (e) {
+        log("share link error", e && e.message);
+      }
+      try {
+        await Share.sendMessage({ message: link ? `${text}\n${link}` : text });
+        return true;
+      } catch (e) {
+        log("share error", e && e.message);
+        return false;
+      }
     }
   };
   safe(() => graniteEvent.addEventListener("backEvent", { onEvent: () => window.LCBack && window.LCBack() }));

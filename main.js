@@ -923,6 +923,15 @@
     setGold(getGold() + g);
     return g;
   }
+  /** 출석 미리보기 문구: 오늘 받을 것 / 내일 받을 것 (7일째는 큰 보상 강조) */
+  function attendPreviewText() {
+    if (attendCanClaim()) {
+      const d = attendNextDay();
+      return d === 7 ? `🎁 오늘 7일째! +${ATTEND_REWARDS[6]}G` : `오늘 출석 +${ATTEND_REWARDS[d - 1]}G`;
+    }
+    const tomorrow = (getAttend().streak % 7) + 1;
+    return tomorrow === 7 ? `🎁 내일 7일째 +${ATTEND_REWARDS[6]}G!` : `내일 출석 +${ATTEND_REWARDS[tomorrow - 1]}G`;
+  }
   function dailyHasReward() {
     return attendCanClaim() || getDailyCh().list.some((m) => m.prog >= m.target && !m.claimed);
   }
@@ -1024,7 +1033,7 @@
       const a = getAttend();
       const next = can ? attendNextDay() : 0;
       const got = can ? next - 1 : a.streak;
-      header(-PH / 2 + 84, can ? "출석 보상 · 오늘 칸을 눌러 도장을 받으세요" : "출석 보상 · 오늘은 받았어요. 내일 또 와요!");
+      header(-PH / 2 + 84, can ? "출석 보상 · 오늘 칸을 눌러 도장을 받으세요" : `출석 보상 · 오늘은 받았어요. 내일은 +${ATTEND_REWARDS[(a.streak % 7)]}G!`);
       const BW = 88;
       const BH = 84;
       const by = -PH / 2 + 154;
@@ -1546,6 +1555,47 @@
   function reviveProductLabel(pr) {
     const price = reviveLivePrice(pr) || pr.price;
     return pr.tag ? `${price} · ${pr.tag}` : price;
+  }
+  /** 결과 공유: 토스 안이면 토스 공유 시트, 아니면 휴대폰 공유창, 그것도 없으면 클립보드 복사 */
+  const SHARE_URL = "https://lamaseo607-eng.github.io/last-children/";
+  async function shareResultText(text) {
+    try {
+      if (window.LCToss && typeof window.LCToss.share === "function") {
+        if (await window.LCToss.share(text)) return "shared";
+      }
+    } catch {
+      /* 다음 방법으로 */
+    }
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "남겨진 아이들", text, url: SHARE_URL });
+        return "shared";
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancel";
+    }
+    try {
+      await navigator.clipboard.writeText(`${text}\n${SHARE_URL}`);
+      return "copied";
+    } catch {
+      return "fail";
+    }
+  }
+  /** 계정(기기)당 딱 한 번 주는 무료 부활 */
+  const FREE_REVIVE_KEY = "lastChildren_freeReviveUsed";
+  function freeReviveAvailable() {
+    try {
+      return localStorage.getItem(FREE_REVIVE_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  }
+  function useFreeRevive() {
+    try {
+      localStorage.setItem(FREE_REVIVE_KEY, "1");
+    } catch {
+      /* ignore */
+    }
   }
   function getReviveTickets() {
     try {
@@ -2866,7 +2916,24 @@
       dbg.strokeRoundedRect(-62, -15, 124, 30, 15);
       const dot = this.add.circle(56, -12, 6, 0xff4d6d, 1).setStrokeStyle(2, 0xffffff, 0.9);
       db.add([dbg, uiText(this, 0, 0, "◆ 매일 도전 · 출석", 13, { color: "#c8ffcf" }).setOrigin(0.5), dot]);
-      const refreshDot = () => dot.setVisible(dailyHasReward());
+      // 버튼 위 말풍선: 오늘/내일 받을 출석 보상 미리보기
+      const tipBg = this.add.graphics();
+      const tipT = uiText(this, 0, -34, "", 11, { color: "#3a2300" }).setOrigin(0.5);
+      db.add([tipBg, tipT]);
+      const refreshTip = () => {
+        tipT.setText(attendPreviewText());
+        const w = tipT.width + 16;
+        tipBg.clear();
+        tipBg.fillStyle(0xffd86a, 1);
+        tipBg.fillRoundedRect(-w / 2, -44, w, 20, 10);
+        tipBg.fillTriangle(-5, -24.5, 5, -24.5, 0, -19);
+      };
+      refreshTip();
+      this.tweens.add({ targets: [tipBg, tipT], y: "-=3", duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      const refreshDot = () => {
+        dot.setVisible(dailyHasReward());
+        refreshTip();
+      };
       refreshDot();
       const dbz = this.add.zone(dbx, GAME_H - 26, 124, 30).setInteractive({ useHandCursor: true }).setDepth(21);
       const openDaily = () => {
@@ -3160,7 +3227,10 @@
 
     /** 정보 패널 안: 고유 특성 칩 / 패널 아래: 마스크로 배울 능력 미리보기 */
     drawTraits() {
-      this.traitLayer?.destroy();
+      if (this.traitLayer) {
+        this.tweens.killTweensOf(this.traitLayer.list);
+        this.traitLayer.destroy();
+      }
       const L = this.add.container(0, 0).setDepth(16);
       this.traitLayer = L;
       const cid = this.characterId;
@@ -3184,6 +3254,24 @@
         if (tx.width > cw - 30) tx.setScale((cw - 30) / tx.width);
         L.add([g, ic, tx]);
       });
+      // 라라 = 초보자 추천 배지 (선택 중이면 가운데 동그라미, 아니면 위쪽 동그라미에)
+      const lalaHere = cid === "lala";
+      const bx = lalaHere ? psd(308) : psd(228);
+      const by = lalaHere ? psd(737.5 - 146) : psd(414.5 - 137);
+      const badge = this.add.container(bx, by + 2);
+      const bt = uiText(this, 0, 0, "★ 초보자 추천", lalaHere ? 13 : 11, { color: "#3a2300" }).setOrigin(0.5);
+      const bw = bt.width + 20;
+      const bh = lalaHere ? 26 : 22;
+      const bg = this.add.graphics();
+      bg.fillStyle(0x2a1240, 0.45);
+      bg.fillRoundedRect(-bw / 2, -bh / 2 + 2, bw, bh, bh / 2);
+      bg.fillStyle(0xffd86a, 1);
+      bg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, bh / 2);
+      bg.lineStyle(2, 0xffffff, 0.9);
+      bg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, bh / 2);
+      badge.add([bg, bt]);
+      L.add(badge);
+      this.tweens.add({ targets: badge, scale: 1.06, duration: 650, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     }
 
     makeCircleHit(x, y, r, onClick) {
@@ -4079,6 +4167,10 @@
             this.scene.start("MaskSelect", { characterId: this.characterId });
             return;
           }
+          if (this.goShareHitGeom && Phaser.Geom.Rectangle.Contains(this.goShareHitGeom, pointer.x / UI_ZOOM, pointer.y / UI_ZOOM)) {
+            this.shareGameOver();
+            return;
+          }
           return;
         }
         if (this.isPaused) {
@@ -4756,6 +4848,11 @@
         const icon = this.add.image(gx, gy, `dGauge${k}Icon`).setDisplaySize(size, size);
         this.ui.add([empty, fill, icon]);
         this.gauges[id] = { empty, fill, icon, last: -1, x: gx, y: gy, r: size / 2 };
+        if (id === "hp") {
+          // 하트만으로는 얼마나 맞았는지 몰라서 숫자도 같이 (현재/최대)
+          this.hpNumText = uiText(this, gx, gy + size * 0.36, "", 11, { color: "#ffffff", stroke: "#3a0a1c", strokeThickness: 4 }).setOrigin(0.5);
+          this.ui.add(this.hpNumText);
+        }
         // 게이지를 누르면 빠른 사용 (PC는 키 안내도 표시)
         if (!this.isMobile) {
           const keyLbl = { hunger: "F 먹기", thirst: "R 마시기", hp: "G 회복" }[id];
@@ -6250,6 +6347,16 @@
     updateGauges() {
       if (!this.gauges) return;
       const vals = { hunger: this.hunger, thirst: this.thirst, hp: (this.hp / (this.maxHp || 100)) * 100 };
+      if (this.hpNumText) {
+        const cur = Math.max(0, Math.ceil(this.hp || 0));
+        const mx = Math.round(this.maxHp || 100);
+        if (this._hpNumLast !== cur * 10000 + mx) {
+          this._hpNumLast = cur * 10000 + mx;
+          this.hpNumText.setText(`${cur}/${mx}`);
+          const r = cur / mx;
+          this.hpNumText.setColor(r <= 0.3 ? "#ff8fa8" : r <= 0.6 ? "#ffe27a" : "#ffffff");
+        }
+      }
       Object.entries(this.gauges).forEach(([id, g]) => {
         const p = Phaser.Math.Clamp((vals[id] ?? 0) / 100, 0, 1);
         const q = Math.round(p * 200) / 200;
@@ -7580,7 +7687,7 @@
       this.goRankDetail = uiText(this, 0, 28, "", 15, { light: true, color: "#e8dcf5", align: "center", lineSpacing: 6 }).setOrigin(0.5);
       this.goOverlay.add([goDim, goBg, goTitle, this.goSurvived, this.goRankTitle, this.goRankDetail]);
 
-      const by = GAME_H / 2 + 128;
+      const by = GAME_H / 2 + 110;
       const bw = 200;
       const bh = 52;
       this.goRestartHitGeom = new Phaser.Geom.Rectangle(GAME_W / 2 - 112 - bw / 2, by - bh / 2, bw, bh);
@@ -7595,6 +7702,28 @@
         .setDepth(2101)
         .setVisible(false);
       this.goMenuText = this.goMenuBtn.btnText;
+      // 결과 공유 버튼 (DAY 몇까지 버텼는지)
+      const sy = by + 50;
+      this.goShareHitGeom = new Phaser.Geom.Rectangle(GAME_W / 2 - 90, sy - 20, 180, 40);
+      this.goShareBtn = makePillButton(this, GAME_W / 2, sy, 170, 36, "📤 결과 공유하기", { variant: "secondary", size: 15 })
+        .setScrollFactor(0)
+        .setDepth(2101)
+        .setVisible(false);
+      this.goShareText = this.goShareBtn.btnText;
+    }
+
+    shareGameOver() {
+      if (this._sharing) return;
+      this._sharing = true;
+      const day = Math.floor(this.elapsed / CYCLE_TOTAL_SECONDS) + 1;
+      const rank = getDayRankInfo(day);
+      const who = this.characterId === "hyunsu" ? "현수" : "라라";
+      const text = `🌙 남겨진 아이들 — ${who}와 함께 DAY ${day}까지 버텼어요! 랭크 ${rank.code} 「${rank.title}」\n나보다 오래 살아남을 수 있어요?`;
+      shareResultText(text).then((r) => {
+        this._sharing = false;
+        if (r === "copied") this.flashInfo("공유 문구를 복사했어요. 친구에게 붙여 넣어 보내세요!");
+        else if (r === "fail") this.flashInfo("이 기기에서는 공유를 쓸 수 없어요.");
+      });
     }
 
     /** 화면 위쪽 가운데: 탈출 목표 · 다음 보스 */
@@ -8553,6 +8682,8 @@
       if (this.goRestartText) this.goRestartText.setVisible(true);
       if (this.goMenuBtn) this.goMenuBtn.setVisible(true);
       if (this.goMenuText) this.goMenuText.setVisible(true);
+      if (this.goShareBtn) this.goShareBtn.setVisible(true);
+      if (this.goShareText) this.goShareText.setVisible(true);
       const rank = getDayRankInfo(Math.floor(this.elapsed / CYCLE_TOTAL_SECONDS) + 1);
       if (this.goRankTitle) {
         this.goRankTitle.setText(`랭크 ${rank.code} · ${rank.name}  「${rank.title}」`);
@@ -13624,6 +13755,25 @@
       return { isNight: cycleSec >= DAY_PHASE_SECONDS, ratio: r, cycleSec };
     }
 
+    /** 낮 색보정(월드 카메라만): 밝게 + 보라 채도를 덜어서 '낮'처럼. k=1 한낮, 0 밤 */
+    applyDayGrade(k) {
+      const cam = this.cameras.main;
+      if (!cam.postFX) return;
+      const q = Math.round(k * 20) / 20;
+      if (q === this._dayGradeK) return;
+      this._dayGradeK = q;
+      try {
+        if (!this._dayGrade) this._dayGrade = cam.postFX.addColorMatrix();
+        const cm = this._dayGrade;
+        cm.reset();
+        if (q <= 0) return;
+        cm.brightness(1 + 0.14 * q, true);
+        cm.saturate(-0.22 * q, true);
+      } catch {
+        /* 캔버스 렌더러 등 */
+      }
+    }
+
     /** 어둠 정도: 낮 0 → 해질녘(밤 5초 전부터) 서서히 → 밤 1 → 새벽(밤 끝 4초)에 다시 밝아짐 */
     getDarkness(cycle) {
       const c = cycle || this.getCycleInfo();
@@ -13749,8 +13899,10 @@
         if (this.nightShade) this.nightShade.setAlpha(0.72 * d);
         if (this.nightVignette) this.nightVignette.setAlpha(0.85 * d);
         if (this.nightBlue) this.nightBlue.setAlpha(0.34 * d);
-        if (this.daySun) this.daySun.setAlpha(0.13 * (1 - d));
-        if (this.moodVignette) this.moodVignette.setAlpha(0.35 + 0.65 * d);
+        // 낮은 확실히 밝게(따뜻한 햇빛 + 가장자리 어둠 줄임) → 밤과 대비가 커져요
+        if (this.daySun) this.daySun.setAlpha(0.24 * (1 - d));
+        if (this.moodVignette) this.moodVignette.setAlpha(0.1 + 0.9 * d);
+        this.applyDayGrade(Math.max(0, 1 - d));
       }
 
       this.updateDayDial();
@@ -13969,6 +14121,8 @@
         });
       }
 
+      // 튜토리얼 중에는 무적 (배우는 동안 쓰러지지 않게)
+      if (this.tutorialActive && this.maxHp) this.hp = Math.max(this.hp, this.maxHp);
       // 부활 직후 잠깐 무적
       if (this.time.now < (this.reviveShieldUntil || 0)) this.hp = Math.max(this.hp, this._shieldHp || 1);
       if (this.hp <= 0) {
@@ -14040,10 +14194,20 @@
         close();
         this.revivePlayer();
       };
-      btn(cx, cy - 62, 360, 48, tickets > 0 ? "부활권 사용하기" : "부활권이 없어요", 0x9b3df5, tickets > 0, () => {
-        setReviveTickets(getReviveTickets() - 1);
-        doRevive();
-      });
+      if (freeReviveAvailable()) {
+        // 처음 쓰러졌을 때 한 번은 무료 (계정당 1회)
+        btn(cx, cy - 62, 360, 48, "🎁 첫 부활은 무료예요!", 0x2fae6a, true, () => {
+          useFreeRevive();
+          doRevive();
+        }, "처음 한 번만 · 부활권이 줄지 않아요");
+        const glow = parts[parts.length - (2 + 1)];
+        if (glow) this.tweens.add({ targets: glow, alpha: 0.75, duration: 600, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      } else {
+        btn(cx, cy - 62, 360, 48, tickets > 0 ? "부활권 사용하기" : "부활권이 없어요", 0x9b3df5, tickets > 0, () => {
+          setReviveTickets(getReviveTickets() - 1);
+          doRevive();
+        });
+      }
       let rowY = cy - 4;
       if (rewardedAdAvailable() && !this.adReviveUsed) {
         btn(cx, rowY, 360, 46, "▶ 광고 보고 부활 (1회)", 0x2f9e5a, true, () => {
