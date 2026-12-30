@@ -1526,8 +1526,8 @@
   const REVIVE_KEY = "lastChildren_reviveTickets";
   const REVIVE_MAX_PER_RUN = 3;
   const REVIVE_PRODUCTS = [
-    { id: "revive_1", count: 1, price: "1,300원" },
-    { id: "revive_3", count: 3, price: "3,300원", tag: "15% 할인" }
+    { id: "revive_1", count: 1, price: "1,210원" },
+    { id: "revive_3", count: 3, price: "3,300원", tag: "9% 할인" }
   ];
   function getReviveTickets() {
     try {
