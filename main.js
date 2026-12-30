@@ -1527,8 +1527,26 @@
   const REVIVE_MAX_PER_RUN = 3;
   const REVIVE_PRODUCTS = [
     { id: "revive_1", count: 1, price: "1,298원" },
-    { id: "revive_3", count: 3, price: "3,300원", tag: "15% 할인" }
+    { id: "revive_3", count: 3, price: "3,300원", listPrice: "3,894원" }
   ];
+  /** 결제 쪽(토스 등)이 알려준 실제 판매가(LCPay.prices). 첫 구매 할인처럼 정가와 다르면 할인가로 봐요 */
+  function reviveLivePrice(pr) {
+    try {
+      const m = window.LCPay && window.LCPay.prices;
+      return m && m[pr.id] ? String(m[pr.id]) : null;
+    } catch {
+      return null;
+    }
+  }
+  function reviveDiscountPrice(pr) {
+    const live = reviveLivePrice(pr);
+    const norm = (v) => String(v).replace(/[^0-9]/g, "");
+    return live && norm(live) && norm(live) !== norm(pr.price) ? live : null;
+  }
+  function reviveProductLabel(pr) {
+    const price = reviveLivePrice(pr) || pr.price;
+    return pr.tag ? `${price} · ${pr.tag}` : price;
+  }
   function getReviveTickets() {
     try {
       return Math.max(0, parseInt(localStorage.getItem(REVIVE_KEY) || "0", 10) || 0);
@@ -14009,6 +14027,7 @@
       const cy = GAME_H / 2;
       const close = () => {
         timer?.remove();
+        this.tweens.killTweensOf(parts);
         parts.forEach((o) => o.destroy());
         zones.forEach((o) => o.destroy());
         this.reviveOpen = false;
@@ -14040,8 +14059,33 @@
         rowY += 58;
       }
       if (purchaseAvailable()) {
+        const num = (v) => parseInt(String(v).replace(/[^0-9]/g, ""), 10) || 0;
+        const won = (n) => `${n.toLocaleString("ko-KR")}원`;
+        let anyDeal = false;
         REVIVE_PRODUCTS.forEach((pr, i) => {
           const x = cx + (i === 0 ? -92 : 92);
+          // 정가(취소선) → 할인가 · 할인율. 1장은 토스 첫 구매 할인이 있을 때만, 3장은 묶음 할인
+          const disc = reviveDiscountPrice(pr);
+          const list = disc ? pr.price : pr.listPrice || null;
+          const sale = disc || (pr.listPrice ? reviveLivePrice(pr) || pr.price : null);
+          if (list && sale && num(sale) < num(list)) {
+            anyDeal = true;
+            const rate = Math.round((1 - num(sale) / num(list)) * 100);
+            const old = uiText(this, x, rowY + 42, won(num(list)), 12, { light: true, color: "#b9a9d6" }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 3);
+            const ln = this.add.graphics().setScrollFactor(0).setDepth(D + 4);
+            ln.lineStyle(1.5, 0xff8fb0, 0.9);
+            ln.lineBetween(x - old.width / 2 - 3, rowY + 43, x + old.width / 2 + 3, rowY + 43);
+            const dealText = disc ? `첫 구매 한정 ${won(num(sale))} · ${rate}%` : `${won(num(sale))} · ${rate}% 할인`;
+            const deal = uiText(this, x, rowY + 60, dealText, 14, { color: "#ffe27a", stroke: "#2a0d1a", strokeThickness: 4 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 3);
+            if (disc) this.tweens.add({ targets: deal, scale: 1.07, duration: 520, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+            parts.push(old, ln, deal);
+            pr._deal = true;
+          } else {
+            // 할인 없을 때도 가격은 같은 자리(버튼 아래)에 보여줘서 두 버튼 줄을 맞춰요
+            anyDeal = true;
+            parts.push(uiText(this, x, rowY + 51, reviveProductLabel(pr), 14, { color: "#ffe27a", stroke: "#2a0d1a", strokeThickness: 4 }).setOrigin(0.5).setScrollFactor(0).setDepth(D + 3));
+            pr._deal = true;
+          }
           btn(x, rowY + 4, 172, 52, `부활권 ${pr.count}장`, i === 0 ? 0x7b4fd0 : 0xd8487a, true, () => {
             busy = true;
             buyProduct(this, pr, (ok) => {
@@ -14052,9 +14096,9 @@
               this.flashInfo(`부활권 ${pr.count}장 구매! 1장을 바로 사용했어요.`);
               doRevive();
             });
-          }, pr.tag ? `${pr.price} · ${pr.tag}` : pr.price);
+          }, pr._deal ? null : reviveProductLabel(pr));
         });
-        rowY += 66;
+        rowY += anyDeal ? 96 : 66;
       }
       btn(cx, cy + 162, 200, 40, "포기하기", 0x4a3a5e, true, giveUp);
       this.assignCameraLayers?.();
