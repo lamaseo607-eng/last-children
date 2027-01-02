@@ -3624,7 +3624,10 @@
       const PH = 470;
       const o = this.add.container(GAME_W / 2, GAME_H / 2).setDepth(100);
       this.upgradePanel = o;
+      // 바깥(어두운 배경)을 누르면 닫히고, 패널 안쪽 빈 곳은 눌러도 안 닫히게 막아요
       const dim = this.add.rectangle(0, 0, GAME_W + 40, GAME_H + 40, 0x07040d, 0.7).setInteractive();
+      dim.on("pointerup", () => this.closeUpgrades());
+      const panelBlock = this.add.rectangle(0, 0, PW, PH, 0x000000, 0.001).setInteractive();
       const panel = drawUiPanel(this, PW, PH, { lineY: -PH / 2 + 70 });
       const title = uiText(this, -PW / 2 + 32, -PH / 2 + 36, "영구 강화", 26, { stroke: "#2a0f45", strokeThickness: 6 }).setOrigin(0, 0.5);
       const sub = uiText(this, -PW / 2 + 168, -PH / 2 + 38, "한 번 강화하면 모든 판에 계속 적용돼요", 13, { light: true, color: "#d9cdef" }).setOrigin(0, 0.5);
@@ -3637,7 +3640,7 @@
       const gc = this.add.image(PW / 2 - 146, -PH / 2 + 36, "dCoin");
       fitToHeight(gc, 24);
       const gt = uiText(this, PW / 2 - 40, -PH / 2 + 36, gold.toLocaleString("en-US"), 19, { color: "#ffe27a", stroke: "#3a2300", strokeThickness: 4 }).setOrigin(1, 0.5);
-      o.add([dim, panel, title, sub, gg, gc, gt]);
+      o.add([dim, panelBlock, panel, title, sub, gg, gc, gt]);
       const rowH = 62;
       const y0 = -PH / 2 + 70 + 12 + rowH / 2;
       UPGRADES.forEach((u, i) => {
@@ -3688,7 +3691,14 @@
         if (!afford && !maxed) btn.setAlpha(0.6);
         o.add(btn);
       });
-      o.add(makePillButton(this, 0, PH / 2 - 30, 150, 40, "닫기", { variant: "secondary", size: 16, onClick: () => this.closeUpgrades() }));
+      // 닫기: 버튼을 키우고 누르는 순간(pointerdown)에도 닫히게 해서 손가락이 살짝 움직여도 확실히 닫혀요
+      const closeBtn = makePillButton(this, 0, PH / 2 - 30, 180, 44, "닫기", { variant: "secondary", size: 17, onClick: () => this.closeUpgrades() });
+      closeBtn.on("pointerdown", () => this.time.delayedCall(120, () => this.closeUpgrades()));
+      o.add(closeBtn);
+      // 오른쪽 위 ✕ 버튼도
+      const xBtn = makePillButton(this, PW / 2 - 4, -PH / 2 + 4, 40, 40, "✕", { variant: "secondary", size: 18, onClick: () => this.closeUpgrades() });
+      o.add(xBtn);
+      this.input.keyboard?.once("keydown-ESC", () => this.closeUpgrades());
       this.tipText.setDepth(120);
     }
 
