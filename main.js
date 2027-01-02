@@ -7250,6 +7250,34 @@
           done: () => !!this.tutCrafted
         },
         {
+          title: "게이지 눌러 바로 쓰기",
+          text: m
+            ? "위쪽 배고픔·목마름·체력 아이콘을 누르면 음식·물·회복약을 바로 써요"
+            : "위쪽 배고픔·목마름·체력 아이콘을 누르면(F·R·G 키) 음식·물·회복약을 바로 써요",
+          onStart: () => {
+            this.tutGaugeTapped = false;
+            addItemAcross(this.inventory, this.bag, "food", itemTextureKeyForId("food"), 1);
+            this.updateWeaponInHand();
+            this.flashInfo("선물: 식량 1 을 받았어요! 배고픔 아이콘을 눌러 먹어 보세요");
+          },
+          done: () => !!this.tutGaugeTapped
+        },
+        {
+          title: "버섯 먹기",
+          text: m ? "버섯 옆에 가서 '사용' 버튼을 누르면 채집해서 먹어요 (체력 회복)" : "버섯 옆에 가서 E 키 또는 버섯을 클릭하면 채집해서 먹어요 (체력 회복)",
+          onStart: () => {
+            this.tutMush0 = this.mushroomsGatheredCount || 0;
+          },
+          target: () => this.tutNearestPoint((this.mushroomPickups || []).filter((o) => o && o.active)),
+          done: () => (this.mushroomsGatheredCount || 0) > (this.tutMush0 || 0)
+        },
+        {
+          title: "상점 찾기",
+          text: m ? "화살표를 따라 유령 상인 상점으로! 골드로 무기·물건을 살 수 있어요" : "화살표를 따라 유령 상인 상점으로! 골드로 무기·물건을 사요 (E 키로 열기)",
+          target: () => ({ x: SHOP_X, y: SHOP_BASE_Y + 60 }),
+          done: () => !!this.nearShop
+        },
+        {
           title: "첫 사냥",
           text: m ? "몬스터에게 다가가 공격 버튼으로 1마리 잡아요" : "몬스터를 클릭해서 1마리 잡아요",
           target: () => this.tutNearest((mm) => !mm.getData("grave") && !mm.getData("lake") && !mm.getData("monster")?.isBoss, this.monsters),
@@ -7273,7 +7301,7 @@
       this.tutArrow = this.add.triangle(0, 0, 0, -12, 26, 0, 0, 12, 0xffe27a, 1).setStrokeStyle(3, 0x24132f).setDepth(960).setVisible(false);
       this.tutRing = this.add.circle(0, 0, 34, 0xffe27a, 0).setStrokeStyle(4, 0xffe27a, 0.9).setDepth(959).setVisible(false);
       this.tweens.add({ targets: this.tutRing, scale: { from: 0.8, to: 1.25 }, alpha: { from: 1, to: 0.3 }, duration: 700, yoyo: true, repeat: -1 });
-      this.flashInfo("처음 오셨나요? 위쪽 목표 다섯 단계만 따라 하면 기본은 끝!");
+      this.flashInfo("처음 오셨나요? 위쪽 목표를 차례로 따라 하면 기본은 끝!");
       this.nextTutorialStep();
     }
 
@@ -7308,6 +7336,7 @@
       this.tutStep += 1;
       if (this.tutStep >= this.tutSteps.length) return this.finishTutorial(false);
       const st = this.tutSteps[this.tutStep];
+      if (st.onStart) st.onStart();
       this.tutTitle.setText(`${this.tutStep + 1}/${this.tutSteps.length} · ${st.title}`);
       this.tutText.setText(st.text);
       const w = Math.max(this.tutTitle.width, this.tutText.width) + 40;
@@ -7570,10 +7599,10 @@
       const cards = [
         { t: "이동", d: mobile ? "왼쪽 화면 아무 곳이나\n끌어서 움직여요." : "WASD 또는 방향키로\n움직여요.", icon: "keys" },
         { t: "공격 · 채집", d: mobile ? "공격 버튼을 누르고 있으면\n가까운 대상을 연속 공격!" : "무기를 들고 나무·바위·\n몬스터를 가까이서 클릭!", icon: "dIconStick" },
-        { t: "생존 게이지", d: mobile ? "배고픔·목마름이 바닥나면\n체력이 줄어요. 게이지를 눌러 바로 먹어요." : "배고픔·목마름이 바닥나면\n체력이 줄어요. F 먹기 · R 마시기 · G 회복", icon: "gauges" },
+        { t: "생존 게이지", d: mobile ? "위쪽 게이지 아이콘을\n누르면 음식·물·약을\n바로 써요." : "위쪽 게이지 클릭 또는\nF·R·G 키로 음식·물·\n회복약을 바로 써요.", icon: "gauges" },
         { t: "모닥불 · 제작", d: "불 옆에서 도구·회복약·\n울타리·함정을 만들어요.", icon: "objFire" },
         { t: "슬롯 · 가방", d: "1~6으로 들고, 가득 차면\n가방(B)으로! 끌어서 정리해요.", icon: "dHudBag" },
-        { t: "낮과 밤", d: "밤엔 몬스터가 강해져요.\n불 근처와 버섯으로 회복!", icon: "dHudDial" }
+        { t: "버섯 · 상점", d: mobile ? "버섯 옆에서 '사용'\n버튼 = 채집·체력 회복\n상점에선 골드로 구매!" : "버섯 옆에서 E 키\n= 채집·체력 회복\n상점에선 골드로 구매!", icon: "objMushroom1" }
       ];
       const cw = 262;
       const ch = 122;
@@ -7644,6 +7673,22 @@
         color: "#d9cdef"
       }).setOrigin(0.5);
       root.add(tip);
+      if (!first && !this.tutorialActive) {
+        // 따라 하는 튜토리얼을 언제든 다시 (토스·다른 기기에서 기록이 넘어와 처음에 안 떴을 때도)
+        root.add(
+          makePillButton(this, 330, -208, 150, 32, "튜토리얼 다시 하기", {
+            variant: "secondary",
+            size: 13,
+            onClick: () => {
+              close();
+              this.time.delayedCall(260, () => {
+                this.tutPanel?.destroy();
+                this.startTutorial();
+              });
+            }
+          })
+        );
+      }
 
       const close = () => {
         if (!this.tutorialOverlayParts) return;
@@ -11025,6 +11070,7 @@
     /** 빠른 사용: 게이지 종류에 맞는 아이템을 핫바 → 가방 순으로 찾아 바로 사용 (들고 있는 무기는 그대로) */
     quickUse(kind) {
       if (this.isPaused || this.isGameOver || this.isShopOpen || this.isEscapeOpen || this.isNoteOpen || this.tutorialBlocksPlay || this.tutorialOverlayParts) return;
+      if (this.tutorialActive) this.tutGaugeTapped = true;
       const inv = this.inventory || [];
       const bag = this.bag || [];
       const find = (ids) => {
