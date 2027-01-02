@@ -180,7 +180,7 @@
   const BOSS_DAYS = [5, 10, 15];
   /** 나이트 습격 편성: [발광벌레 Lv1 수, 발광벌레 Lv2 수, 발광나방] (DAY 19는 발광나방 여왕) */
   const NIGHT_RAID = {
-    1: [4, 0], 2: [5, 0], 3: [4, 2], 4: [5, 2], 5: [4, 2, 1],
+    1: [3, 0], 2: [4, 0], 3: [4, 1], 4: [5, 2], 5: [4, 2, 1],
     6: [6, 3], 7: [6, 4], 8: [7, 4], 9: [7, 5], 10: [5, 4, 1],
     11: [8, 5], 12: [8, 6], 13: [9, 6], 14: [9, 7], 15: [6, 6, 1],
     16: [10, 7], 17: [10, 8], 18: [11, 8], 19: [7, 8, 1]
@@ -190,14 +190,18 @@
     if (day >= 20) return [12, 10];
     return NIGHT_RAID[d] || [4, 0];
   }
-  /** 맵에 깔린(낮) 몬스터 수 비율: DAY 1 = 18마리, DAY 2 = 24마리(성장분 6% 상쇄), DAY 3부터 1 */
+  /** 맵에 깔린(낮) 몬스터 수 비율: DAY 1 60%, DAY 2 80%, DAY 3 92%, DAY 4부터 100% (초반 적응 구간) */
   function fieldMonsterDensity(dayIdx) {
-    return dayIdx <= 0 ? 0.75 : dayIdx === 1 ? 0.944 : 1;
+    return dayIdx <= 0 ? 0.6 : dayIdx === 1 ? 0.8 : dayIdx === 2 ? 0.92 : 1;
   }
   /** 전체 난이도 완화 배율 (몬스터 체력·공격력, 배고픔·목마름 감소 속도) */
-  const EASE_HP = 0.93;
-  const EASE_ATK = 0.9;
-  const EASE_DRAIN = 0.92;
+  const EASE_HP = 0.86;
+  const EASE_ATK = 0.8;
+  const EASE_DRAIN = 0.8;
+  /** 초반 적응 구간: DAY 1~3 몬스터는 더 약하게 (체력·공격력 배율) */
+  function earlyDayEase(dayIdx) {
+    return dayIdx <= 0 ? 0.75 : dayIdx === 1 ? 0.85 : dayIdx === 2 ? 0.93 : 1;
+  }
   /** 발광벌레 능력치: 날이 갈수록 체력·공격력이 조금씩 오름 */
   function glowBugStats(key, day, easy) {
     const hpMul = (1 + (day - 1) * 0.045) * (easy ? 0.85 : 1);
@@ -1436,6 +1440,7 @@
   /** 무기 사거리는 항상 최신 WEAPONS 표 기준(예전 저장 데이터 보정) */
   function weaponRangeOf(w) {
     if (!w) return 60;
+    if (w.fist) return w.range;
     const t = WEAPONS.find((x) => x.id === w.id);
     return t ? t.range : w.range || 60;
   }
@@ -1446,13 +1451,15 @@
     { id: "knife_lv2", key: "wKnife2", lv: 5, level: 2, power: 21, range: 98, durability: 80 },
     { id: "pickaxe_lv1", key: "wToolPick", lv: 2, level: 1, power: 14, range: 96, durability: 55 },
     { id: "axe_lv1", key: "wToolAxe", lv: 2, level: 1, power: 15, range: 98, durability: 55 },
-    { id: "bat_lv2", key: "wBat2", lv: 7, level: 3, power: 25, range: 107, durability: 100, lalaOnly: true },
+    { id: "bat_lv2", key: "wBat2", lv: 7, level: 3, power: 25, range: 107, durability: 130, lalaOnly: true },
     { id: "katana_lv8", key: "wKatana8", lv: 8, level: 3, power: 27, range: 117, durability: 110 },
     { id: "cross_lv1", key: "wCross1", lv: 9, level: 3, power: 26, range: 160, durability: 120 },
     { id: "gun_lv2", key: "wGun2", lv: 10, level: 3, power: 36, range: 200, durability: 140 },
     { id: "chainsaw_lv11", key: "wChainsaw11", lv: 11, level: 3, power: 44, range: 113, durability: 160 },
     { id: "knife_lv5", key: "wKnife5", lv: 5, level: 2, power: 22, range: 98, durability: 40 }
   ];
+  /** 맨손: 무기가 없을 때도 때릴 수 있게 (나뭇가지 power 12·range 88보다 조금 약하게, 닳지 않음) */
+  const FIST_WEAPON = { id: "fist", key: null, lv: 0, level: 1, power: 10, range: 74, durability: Infinity, slotKind: "weapon", fist: true };
   function weaponLv(id) {
     return WEAPONS.find((w) => w.id === id)?.lv || 1;
   }
@@ -4047,6 +4054,7 @@
           if (axeTpl && si >= 0) this.inventory[si] = createWeaponInstance(axeTpl);
         }
       }
+      this.installFistAttack();
 
       {
         const curDay = Math.floor(this.elapsed / CYCLE_TOTAL_SECONDS);
@@ -4931,11 +4939,13 @@
         const icon = this.add.image(gx, gy, `dGauge${k}Icon`).setDisplaySize(size, size);
         this.ui.add([empty, fill, icon]);
         this.gauges[id] = { empty, fill, icon, last: -1, x: gx, y: gy, r: size / 2 };
-        if (id === "hp") {
-          // 하트만으로는 얼마나 맞았는지 몰라서 숫자도 같이 (현재/최대)
-          this.hpNumText = uiText(this, gx, gy + size * 0.36, "", 11, { color: "#ffffff", stroke: "#3a0a1c", strokeThickness: 4 }).setOrigin(0.5);
-          this.ui.add(this.hpNumText);
-        }
+        // 아이콘만으로는 얼마나 남았는지 몰라서 숫자도 같이 (현재/최대)
+        const numStroke = id === "hp" ? "#3a0a1c" : id === "thirst" ? "#0a2440" : "#3a2300";
+        const numT = uiText(this, gx, gy + size * 0.36, "", 11, { color: "#ffffff", stroke: numStroke, strokeThickness: 4 }).setOrigin(0.5);
+        this.ui.add(numT);
+        this.gaugeNums = this.gaugeNums || {};
+        this.gaugeNums[id] = numT;
+        if (id === "hp") this.hpNumText = numT;
         // 게이지를 누르면 빠른 사용 (PC는 키 안내도 표시)
         if (!this.isMobile) {
           const keyLbl = { hunger: "F 먹기", thirst: "R 마시기", hp: "G 회복" }[id];
@@ -6430,15 +6440,22 @@
     updateGauges() {
       if (!this.gauges) return;
       const vals = { hunger: this.hunger, thirst: this.thirst, hp: (this.hp / (this.maxHp || 100)) * 100 };
-      if (this.hpNumText) {
-        const cur = Math.max(0, Math.ceil(this.hp || 0));
-        const mx = Math.round(this.maxHp || 100);
-        if (this._hpNumLast !== cur * 10000 + mx) {
-          this._hpNumLast = cur * 10000 + mx;
-          this.hpNumText.setText(`${cur}/${mx}`);
+      if (this.gaugeNums) {
+        const pairs = { hp: [this.hp, this.maxHp || 100], hunger: [this.hunger, 100], thirst: [this.thirst, 100] };
+        this._gaugeNumLast = this._gaugeNumLast || {};
+        Object.keys(this.gaugeNums).forEach((id) => {
+          const t = this.gaugeNums[id];
+          const pr = pairs[id];
+          if (!t || !pr) return;
+          const cur = Math.max(0, Math.ceil(pr[0] || 0));
+          const mx = Math.round(pr[1]);
+          const key = cur * 10000 + mx;
+          if (this._gaugeNumLast[id] === key) return;
+          this._gaugeNumLast[id] = key;
+          t.setText(`${cur}/${mx}`);
           const r = cur / mx;
-          this.hpNumText.setColor(r <= 0.3 ? "#ff8fa8" : r <= 0.6 ? "#ffe27a" : "#ffffff");
-        }
+          t.setColor(r <= 0.3 ? "#ff8fa8" : r <= 0.6 ? "#ffe27a" : "#ffffff");
+        });
       }
       Object.entries(this.gauges).forEach(([id, g]) => {
         const p = Phaser.Math.Clamp((vals[id] ?? 0) / 100, 0, 1);
@@ -10012,9 +10029,10 @@
         sprite.setData("idleTween", idle);
       }
       const hpBar = this.createMonsterHpBar(m.x, m.y - (sprite.getData("barY") || (isBoss ? 78 : 42)));
-      // 전체 난이도 살짝 완화: 몬스터 체력 -7%, 공격력 -10%
-      const mHp = Math.max(1, Math.round((isBoss ? m.hp * 2.3 : m.hp) * EASE_HP));
-      const mAtk = (isBoss ? Math.floor(m.atk * 1.8) : m.atk) * EASE_ATK;
+      // 전체 난이도 완화(체력 -14%, 공격력 -20%) + 초반 DAY 1~3은 추가로 약하게
+      const early = isBoss ? 1 : earlyDayEase(Math.floor((this.elapsed || 0) / CYCLE_TOTAL_SECONDS));
+      const mHp = Math.max(1, Math.round((isBoss ? m.hp * 2.3 : m.hp) * EASE_HP * early));
+      const mAtk = (isBoss ? Math.floor(m.atk * 1.8) : m.atk) * EASE_ATK * early;
       sprite.setData("monster", {
         level: m.level,
         hp: mHp,
@@ -11204,6 +11222,27 @@
     }
 
     /** 원거리 무기 탄약 확인 + 라라 전용 무기 체크. 공격 가능하면 true */
+    /**
+     * 무기가 없으면 공격하는 동안만 '맨손'을 임시로 쥐어요.
+     * (공격 코드가 equippedWeapon을 기준으로 돌아가서, 호출이 끝나면 다시 빈손으로 되돌려요)
+     */
+    installFistAttack() {
+      if (this._fistInstalled) return;
+      this._fistInstalled = true;
+      ["attackToward", "whiffAttack", "tryAutoAttackNearest", "tryHitMonster", "tryHitObject"].forEach((name) => {
+        const orig = this[name].bind(this);
+        this[name] = (...args) => {
+          if (this.equippedWeapon) return orig(...args);
+          this.equippedWeapon = FIST_WEAPON;
+          try {
+            return orig(...args);
+          } finally {
+            if (this.equippedWeapon === FIST_WEAPON) this.equippedWeapon = null;
+          }
+        };
+      });
+    }
+
     canAttackWithWeapon() {
       const w = this.equippedWeapon;
       if (!w) return false;
@@ -11723,7 +11762,7 @@
     }
 
     consumeDurability(amount) {
-      if (!this.equippedWeapon) return;
+      if (!this.equippedWeapon || this.equippedWeapon.fist) return;
       this.equippedWeapon.durability = Math.max(0, this.equippedWeapon.durability - amount);
       if (this.equippedWeapon.durability <= 0) {
         this.inventory[this.equippedSlot] = null;
