@@ -42,10 +42,16 @@ function collectGameKeys() {
   }
   return o;
 }
+const LOCAL_AT_KEY = "lc_store_at"; // 이 기기에서 마지막으로 게임 기록을 바꾼 시각
+let gameStarted = false;
+let origSet = null;
+let origRemove = null;
 async function flushStore() {
   syncTimer = null;
   try {
-    await Storage.setItem(STORE_KEY, JSON.stringify(collectGameKeys()));
+    const o = collectGameKeys();
+    o.__at = Number(localStorage.getItem(LOCAL_AT_KEY)) || Date.now();
+    await Storage.setItem(STORE_KEY, JSON.stringify(o));
   } catch (e) {
     log("store save failed", e && e.message);
   }
@@ -54,35 +60,61 @@ function scheduleFlush() {
   if (syncTimer) return;
   syncTimer = setTimeout(flushStore, 800); // 짧은 시간 과도한 호출 방지
 }
-async function hydrateStore() {
-  try {
-    const raw = await Storage.getItem(STORE_KEY);
-    if (raw) {
-      const o = JSON.parse(raw);
-      Object.keys(o).forEach((k) => {
-        if (o[k] == null) localStorage.removeItem(k);
-        else localStorage.setItem(k, o[k]);
-      });
-      log("store restored", Object.keys(o).length);
-    }
-  } catch (e) {
-    log("store load failed", e && e.message);
-  }
-  // 이후 게임이 쓰는 값은 자동으로 토스 저장소에도 보관
+/** 게임이 쓰는 값은 자동으로 토스 저장소에도 보관 (복원보다 먼저 설치해서 놓치는 쓰기가 없게) */
+function installStorePatch() {
   const proto = window.Storage.prototype;
-  const origSet = proto.setItem;
-  const origRemove = proto.removeItem;
+  origSet = proto.setItem;
+  origRemove = proto.removeItem;
+  const isGameKey = (st, k) => st === window.localStorage && typeof k === "string" && (k.startsWith(PREFIX) || k === LEDGER_KEY);
   proto.setItem = function (k, v) {
     origSet.call(this, k, v);
-    if (this === window.localStorage && typeof k === "string" && (k.startsWith(PREFIX) || k === LEDGER_KEY)) scheduleFlush();
+    if (isGameKey(this, k)) {
+      origSet.call(window.localStorage, LOCAL_AT_KEY, String(Date.now()));
+      scheduleFlush();
+    }
   };
   proto.removeItem = function (k) {
     origRemove.call(this, k);
-    if (this === window.localStorage && typeof k === "string" && (k.startsWith(PREFIX) || k === LEDGER_KEY)) scheduleFlush();
+    if (isGameKey(this, k)) {
+      origSet.call(window.localStorage, LOCAL_AT_KEY, String(Date.now()));
+      scheduleFlush();
+    }
   };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) flushStore();
   });
+}
+/**
+ * 토스 저장소 → 기기 복원. 기기 쪽이 더 최신이거나 게임이 이미 시작됐으면 덮어쓰지 않아요.
+ * (예전엔 복원이 늦게 도착하면 방금 얻은 경험치·저장이 옛 값으로 되돌아가는 문제가 있었어요)
+ */
+async function hydrateStore() {
+  try {
+    const raw = await Storage.getItem(STORE_KEY);
+    if (!raw) return;
+    const o = JSON.parse(raw);
+    const cloudAt = Number(o.__at) || 0;
+    const localAt = Number(localStorage.getItem(LOCAL_AT_KEY)) || 0;
+    if (gameStarted) {
+      log("store restore skipped (game already running)");
+      scheduleFlush();
+      return;
+    }
+    if (localAt && cloudAt <= localAt) {
+      log("store restore skipped (device is newer)");
+      if (cloudAt < localAt) scheduleFlush();
+      return;
+    }
+    Object.keys(o).forEach((k) => {
+      if (k === "__at") return;
+      if (o[k] == null) origRemove.call(localStorage, k);
+      else origSet.call(localStorage, k, o[k]);
+    });
+    if (cloudAt) origSet.call(localStorage, LOCAL_AT_KEY, String(cloudAt));
+    log("store restored", Object.keys(o).length);
+  } catch (e) {
+    log("store load failed", e && e.message);
+  }
 }
 
 // ───────── 화면: Safe Area · 가로 고정 ─────────
@@ -352,6 +384,7 @@ function setupMisc() {
 
 // ───────── 시작 ─────────
 function startGame() {
+  gameStarted = true;
   const s = document.createElement("script");
   s.src = "./main.js?v=" + TOSS_CONFIG.version;
   document.body.appendChild(s);
@@ -371,6 +404,7 @@ function startGame() {
   }
   setupScreen();
   // 기록 복원은 최대 2초까지만 기다림 (첫 화면 10초 기준)
+  installStorePatch();
   await Promise.race([hydrateStore(), new Promise((r) => setTimeout(r, 2000))]);
   setupAds();
   setupIap();

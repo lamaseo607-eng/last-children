@@ -1979,6 +1979,15 @@
       const o = JSON.parse(raw);
       if (!o || o.v !== RUN_SAVE_VERSION || typeof o.maskLevel !== "number") return null;
       if (o.characterId && cid && o.characterId !== cid) return null;
+      // 쓰러진 상태로 저장된 판은 이어하지 않아요 (이어하기 → 바로 사망 방지)
+      if (typeof o.hp === "number" && o.hp <= 0) {
+        try {
+          localStorage.removeItem(runSaveKey(cid || o.characterId, lv));
+        } catch {
+          /* ignore */
+        }
+        return null;
+      }
       return o;
     } catch {
       return null;
@@ -7728,7 +7737,8 @@
     }
 
     saveRunToStorage() {
-      if (this.isGameOver) return;
+      // 게임오버·부활 선택 중·체력 0이면 저장하지 않아요 (쓰러진 상태가 저장되는 문제)
+      if (this.isGameOver || this.reviveOpen || !(this.hp > 0)) return;
       persistRunSave(this.collectRunSavePayload());
     }
 
